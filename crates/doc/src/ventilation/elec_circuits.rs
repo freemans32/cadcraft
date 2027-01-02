@@ -75,6 +75,9 @@ pub struct CircuitReport {
     pub cable_length_m: f64,
     /// The section drawn (the smallest of the cables of the circuit), mm².
     pub section_mm2: Option<f64>,
+    /// The cable of that section as it is written ("3G2.5", "4G16").
+    #[serde(default)]
+    pub cable: Option<String>,
     /// The section the current needs, and the one the voltage drop needs, mm².
     pub thermal_section_mm2: Option<f64>,
     pub drop_section_mm2: Option<f64>,
@@ -162,7 +165,7 @@ impl crate::Drawing {
             f(acc);
         };
         for e in self.model.iter() {
-            if let Some(c) = cable_of(e) {
+            if let Some(c) = Self::cable_in_place(e) {
                 // A string's cable is checked with its string (PVCHECK): its circuit is no board's.
                 if c.usage == super::CableUsage::Solar {
                     continue;
@@ -321,9 +324,6 @@ fn circuit_report(
     let usage = first.as_ref().map(|c| c.usage).unwrap_or(if a.lights_only { CableUsage::Lighting } else { CableUsage::Power });
     let phases = first.as_ref().map_or(ElecPhases::Single, |c| c.phases);
     let conductor = first.as_ref().map_or(ElecConductor::Copper, |c| c.conductor);
-    let insulation = first.as_ref().map_or(ElecInsulation::Pvc, |c| c.insulation);
-    // A circuit partly on a tray, partly in conduit carries what its worst part does: the letters are from the lowest to the highest.
-    let laying = ElecLaying::ALL.iter().copied().find(|l| a.cables.iter().any(|(_, c)| c.laying == *l)).unwrap_or(ElecLaying::B);
     let cos_phi = first.as_ref().map_or(0.9, |c| c.cos_phi);
     let panel = circuit_panel(&a.name).to_string();
     let mut r = CircuitReport {
@@ -343,7 +343,9 @@ fn circuit_report(
     };
     let length_m: f64 = a.cables.iter().map(|(_, c)| c.length_m()).sum::<f64>() + a.risers_m;
     r.cable_length_m = (length_m * 100.0).round() / 100.0;
-    r.section_mm2 = a.cables.iter().filter_map(|(_, c)| c.section_mm2).min_by(f64::total_cmp);
+    let smallest = a.cables.iter().filter_map(|(_, c)| Some((c.section_mm2?, c))).min_by(|a, b| a.0.total_cmp(&b.0));
+    r.section_mm2 = smallest.map(|x| x.0);
+    r.cable = smallest.map(|x| x.1.size_text());
     r.protection_a = a.cables.iter().filter_map(|(_, c)| c.protection_a).min_by(f64::total_cmp);
     if phases == ElecPhases::Single && !a.cables.is_empty() && !a.three_phase_coils.is_empty() {
         r.warnings.push(format!("{}: a three-phase electric coil is on a single-phase circuit", a.three_phase_coils.join(", ")));
@@ -394,18 +396,19 @@ fn circuit_report(
     {
         r.warnings.push(format!("the protection ({p} A) is below the current of the circuit ({ib:.1} A)"));
     }
-    // The factors of the laying.
-    let (ambient, grouped) = first.as_ref().map_or((30.0, 1), |c| (c.ambient_c, c.grouped));
-    let Some(k3) = calc::k3(insulation.calc(), ambient) else {
-        r.warnings.push("the insulation does not stand that ambient temperature".into());
-        return r;
-    };
-    let k = calc::k1(laying.calc(), false, false, false) * calc::k2(grouping(laying), grouped as usize) * k3;
-    match calc::size_cable(conductor.calc(), laying.calc(), insulation.calc(), phases.calc(), rating, k) {
-        Ok(c) => r.thermal_section_mm2 = Some(c.section),
-        Err(e) => {
-            r.warnings.push(e.to_string());
+    // Each run has its own laying, temperature and neighbours: the circuit needs what its worst run does.
+    let runs: Vec<Run> = if a.cables.is_empty() { vec![Run::default()] } else { a.cables.iter().map(|(_, c)| Run::of(c)).collect() };
+    for run in &runs {
+        let Some(k) = run.factor() else {
+            r.warnings.push("the insulation does not stand that ambient temperature".into());
             return r;
+        };
+        match calc::size_cable(run.conductor.calc(), run.laying.calc(), run.insulation.calc(), phases.calc(), rating, k) {
+            Ok(c) => r.thermal_section_mm2 = Some(r.thermal_section_mm2.map_or(c.section, |s: f64| s.max(c.section))),
+            Err(e) => {
+                r.warnings.push(e.to_string());
+                return r;
+            }
         }
     }
     // The section the voltage drop needs: the smallest of the table whose drop is within the limit.
@@ -420,6 +423,8 @@ fn circuit_report(
     }
     r.required_section_mm2 = match (r.thermal_section_mm2, r.drop_section_mm2) {
         (Some(t), Some(d)) => Some(t.max(d)),
+        // No section does: none is given to the cables.
+        (_, None) if length_m > 0.0 => None,
         (t, d) => t.or(d),
     };
     // What is drawn.
@@ -451,14 +456,48 @@ fn circuit_report(
     {
         r.warnings.push(format!("the section drawn ({drawn} mm²) is below the one the current needs ({thermal} mm²)"));
     }
-    if let Some(drawn) = r.section_mm2
-        && let Some(iz) = calc::current_capacity(conductor.calc(), drawn, laying.calc(), insulation.calc(), phases.calc().loaded())
-        && rating > iz * k
+    let carried = runs.iter().filter_map(|run| run.capacity(run.section?, phases)).min_by(f64::total_cmp);
+    if let (Some(drawn), Some(carried)) = (r.section_mm2, carried)
+        && rating > carried
         && r.thermal_section_mm2.is_some_and(|t| drawn >= t)
     {
-        r.warnings.push(format!("the protection ({rating} A) is above what the cable carries ({:.0} A)", iz * k));
+        r.warnings.push(format!("the protection ({rating} A) is above what the cable carries ({carried:.0} A)"));
     }
     r
+}
+
+/// What a run of cable carries its current in.
+struct Run {
+    conductor: ElecConductor,
+    insulation: ElecInsulation,
+    laying: ElecLaying,
+    ambient_c: f64,
+    grouped: u32,
+    section: Option<f64>,
+}
+
+impl Default for Run {
+    fn default() -> Run {
+        Run { conductor: ElecConductor::Copper, insulation: ElecInsulation::Pvc, laying: ElecLaying::B, ambient_c: 30.0, grouped: 1, section: None }
+    }
+}
+
+impl Run {
+    fn of(c: &CableParams) -> Run {
+        Run { conductor: c.conductor, insulation: c.insulation, laying: c.laying, ambient_c: c.ambient_c, grouped: c.grouped, section: c.section_mm2 }
+    }
+
+    /// The product of the factors of its laying; `None` when its insulation does not stand the temperature.
+    fn factor(&self) -> Option<f64> {
+        let k3 = calc::k3(self.insulation.calc(), self.ambient_c)?;
+        Some(calc::k1(self.laying.calc(), false, false, false) * calc::k2(grouping(self.laying), self.grouped as usize) * k3)
+    }
+
+    /// The current it carries with conductors of `section`, A.
+    fn capacity(&self, section: f64, phases: ElecPhases) -> Option<f64> {
+        let iz = calc::current_capacity(self.conductor.calc(), section, self.laying.calc(), self.insulation.calc(), phases.calc().loaded())?;
+        Some(iz * self.factor()?)
+    }
 }
 
 /// The short-circuit checks of a circuit: what a fault does at its end, whether the breaker breaks it and sees it, and whether the board's main breaker
@@ -483,18 +522,30 @@ fn short_circuit(
         ));
     }
     if let (Some(s), true) = (section, length_m > 0.0) {
+        let mut greatest = f64::INFINITY;
         if let Ok(ik) = calc::short_circuit_max_a(source_ka, conductor.calc(), s, length_m, phases.calc()) {
-            r.ik_max_ka = Some((ik / 10.0).round() / 100.0);
+            r.ik_max_ka = Some(((ik / 10.0).round() / 100.0).max(0.01));
+            greatest = ik;
         }
         if let Ok(ik) = calc::short_circuit_min_a(conductor.calc(), s, length_m) {
+            // Where the source is weak the voltage does not hold: the smallest is no more than the greatest.
+            let weak = ik > greatest;
+            let ik = ik.min(greatest);
             r.ik_min_a = Some(ik.round());
             // The magnetic trip must see the smallest short circuit at the end of the cable.
             if let Some(m) = calc::magnetic_trip_multiple(opts.curve) {
                 let trip = m * rating;
-                if let Ok(max) = calc::max_length_for_magnetic_m(conductor.calc(), s, trip) {
+                if weak {
+                    if ik < trip {
+                        r.warnings.push(format!(
+                            "the source is too weak for the magnetic trip of the protection: {ik:.0} A at the end of the cable, {trip:.0} A needed (curve {})",
+                            opts.curve.to_ascii_uppercase()
+                        ));
+                    }
+                } else if let Ok(max) = calc::max_length_for_magnetic_m(conductor.calc(), s, trip) {
                     r.max_length_m = Some(max.round());
                 }
-                if ik < trip {
+                if ik < trip && !weak {
                     r.warnings.push(format!(
                         "the smallest short-circuit current at the end of the cable ({ik:.0} A) is below the magnetic trip of the protection ({trip:.0} A, curve {}): the longest cable is {:.0} m, or use a larger section or a curve with a lower trip",
                         opts.curve.to_ascii_uppercase(),
@@ -634,7 +685,7 @@ impl crate::Drawing {
         Ok(n)
     }
 
-    /// Renames circuit `from` to `to` everywhere (cables, devices, equipment, units); the style follows. Returns how many objects changed.
+    /// Renames circuit `from` to `to` everywhere (cables, devices, equipment, units, the lines of risers and the boards it feeds); the style follows. Returns how many objects changed.
     pub fn rename_circuit(&mut self, from: &str, to: &str) -> Result<usize> {
         super::check_circuit_name(to, false)?;
         let hs: Vec<Handle> = self
@@ -649,7 +700,23 @@ impl crate::Drawing {
             .map(|e| e.handle)
             .collect();
         let style = self.network_style(from).cloned();
-        let n = self.assign_circuit(&hs, to)?;
+        let mut n = self.assign_circuit(&hs, to)?;
+        let model: Vec<Handle> = self.model.iter().map(|e| e.handle).collect();
+        for h in model {
+            let Some(e) = self.entity(h) else { continue };
+            if let Some(mut d) = device_of(e).filter(|d| d.kind == DeviceKind::Panel && same_network(&d.circuit, from)) {
+                d.circuit = to.trim().to_string();
+                self.regenerate_device(h, &d)?;
+                n += 1;
+            } else if let Some(mut r) = any_riser_of(e).filter(|r| r.is_cable() && r.cable.lines.iter().any(|l| same_network(&l.circuit, from))) {
+                for l in r.cable.lines.iter_mut().filter(|l| same_network(&l.circuit, from)) {
+                    l.circuit = to.trim().to_string();
+                }
+                self.regenerate_riser(h, &r)?;
+                n += 1;
+            }
+        }
+        self.refresh_circuit_legends();
         if let Some(s) = style {
             self.set_network_style(to, Some(s.color), Some(&s.linetype))?;
         }

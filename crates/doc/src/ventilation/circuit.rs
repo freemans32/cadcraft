@@ -90,10 +90,11 @@ impl crate::Drawing {
             out.push(self.circuit(supply, back, name, &parts));
         }
         // The only circuit and the only vessel of a drawing go together without a name to say so.
-        if let ([only], [vessel]) =
-            (out.as_mut_slice(), parts.iter().filter(|(_, p)| p.kind == PartKind::ExpansionVessel).collect::<Vec<_>>().as_slice())
+        let vessels: Vec<_> = parts.iter().filter(|(_, p)| p.kind == PartKind::ExpansionVessel).collect();
+        if let ([only], [(h, vessel)]) = (out.as_mut_slice(), vessels.as_slice())
+            && (vessel.network.trim().is_empty() || same_network(&vessel.network, &only.network))
         {
-            only.vessel = Some((vessel.0, vessel.1.volume_l));
+            only.vessel = Some((*h, vessel.volume_l));
         }
         Ok(out)
     }
@@ -101,18 +102,23 @@ impl crate::Drawing {
     fn circuit(&self, supply: &PipeNetworkReport, back: Option<&PipeNetworkReport>, network: String, parts: &[(Handle, PartParams)]) -> WaterCircuit {
         let equipment = self.equipment_footprints();
         let typed = |h: Handle| self.pipe_ends(h).and_then(|(p, ..)| p.device_loss_kpa);
-        let at_device = |p: Vec2| {
+        let storey = |h: Handle| self.entity(h).map_or(0, |e| crate::storey_key(&e.common.xdata));
+        let at_device = |p: Vec2, run: Handle| {
             let margin = self.pipe_ends(supply.source).map_or(MEET_MM, |(q, ..)| q.units.to_units(MEET_MM));
-            equipment.iter().position(|q| q.holds(p, margin))
+            equipment.iter().position(|q| !crate::storeys_apart(q.storey, storey(run)) && q.holds(p, margin))
         };
-        let source = once(typed(supply.source), back.and_then(|b| typed(b.source)));
+        // A leg of one pipe has its generator and its device on it: what is typed there is the device's, and one loss typed is one loss.
+        let one_pipe = |n: &PipeNetworkReport| n.runs.iter().any(|r| r.handle == n.source && r.end.is_some());
+        let of_source = |n: &PipeNetworkReport| typed(n.source).filter(|_| !one_pipe(n));
+        let source = once(of_source(supply), back.and_then(of_source));
+        let single = one_pipe(supply) && back.is_none_or(one_pipe);
         let ends_back: Vec<&PipeResult> = back.map(|b| b.runs.iter().filter(|r| r.end.is_some()).collect()).unwrap_or_default();
         let (mut unmatched, mut no_device_loss) = (Vec::new(), Vec::new());
         let mut worst: Option<Loop> = None;
         for r in &supply.runs {
             let Some(end) = r.end else { continue };
             let there = r.path_loss_kpa;
-            let same = at_device(end).and_then(|q| ends_back.iter().find(|b| b.end.is_some_and(|e| at_device(e) == Some(q))));
+            let same = at_device(end, r.handle).and_then(|q| ends_back.iter().find(|b| b.end.is_some_and(|e| at_device(e, b.handle) == Some(q))));
             let way_back = match (back, same) {
                 (None, _) => there,
                 (Some(_), Some(e)) => e.path_loss_kpa,
@@ -122,14 +128,14 @@ impl crate::Drawing {
                 }
             };
             // What was typed on the pipes, else what the fan coil at the end says it loses.
-            let own = || at_device(end).and_then(|q| equipment.get(q)?.unit.as_ref()?.water?.loss(supply.service));
-            let device = once(typed(r.handle), same.and_then(|e| typed(e.handle))).or_else(own);
+            let own = || at_device(end, r.handle).and_then(|q| equipment.get(q)?.unit.as_ref()?.water?.loss(supply.service));
+            // (The only end of each leg is the same device, wherever it is.)
+            let only = || ends_back.first().filter(|_| ends_back.len() == 1 && supply.runs.iter().filter(|r| r.end.is_some()).count() == 1);
+            let device = once(typed(r.handle), same.or_else(only).and_then(|e| typed(e.handle))).or_else(own);
             if device.is_none() {
                 no_device_loss.push(r.handle);
             }
-            // A network of one pipe has its generator and its device on it: one loss typed is one loss.
-            let generator = if r.handle == supply.source { 0.0 } else { source.unwrap_or(0.0) };
-            let one = Loop { supply: there, back: way_back, device: device.unwrap_or(0.0) + generator, at: r.handle };
+            let one = Loop { supply: there, back: way_back, device: device.unwrap_or(0.0) + source.unwrap_or(0.0), at: r.handle };
             if worst.as_ref().is_none_or(|w| w.supply + w.back + w.device < one.supply + one.back + one.device) {
                 worst = Some(one);
             }
@@ -163,7 +169,7 @@ impl crate::Drawing {
             return_supposed: back.is_none(),
             unmatched,
             no_device_loss,
-            no_source_loss: source.is_none(),
+            no_source_loss: source.is_none() && !(single && once(typed(supply.source), back.and_then(|b| typed(b.source))).is_some()),
             pumps,
             water_l: there_l + back.map_or(there_l, |b| water_in(&b.runs)),
             vessel: parts.iter().find(|(_, p)| p.kind == PartKind::ExpansionVessel && named(p)).map(|(h, p)| (*h, p.volume_l)),

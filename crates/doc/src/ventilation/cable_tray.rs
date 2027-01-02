@@ -69,7 +69,9 @@ fn within(a: Vec2, dir: Vec2, length: f64, half: f64, p: Vec2, q: Vec2) -> Optio
         (lo, hi) = (lo.max(t0.min(t1)), hi.min(t0.max(t1)));
     }
     let (s, e) = (x0 + (x1 - x0) * lo, x0 + (x1 - x0) * hi);
-    (hi > lo && (e - s).abs() > half).then(|| (s.min(e), s.max(e)))
+    // (Or the whole of a short one.)
+    let whole = lo <= 0.0 && hi >= 1.0;
+    (hi > lo && (whole || (e - s).abs() > half)).then(|| (s.min(e), s.max(e)))
 }
 
 impl Drawing {

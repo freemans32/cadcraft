@@ -77,16 +77,22 @@ impl crate::Drawing {
         let sample = u.to_units(1000.0);
         let mut y = -2.2 * h;
         let reports = self.circuit_reports(&CircuitOptions::default());
-        for r in reports.iter().filter(|r| r.cable_length_m > 0.0).take(MAX_ROWS) {
+        let cabled = || reports.iter().filter(|r| r.cable_length_m > 0.0);
+        for r in cabled().take(MAX_ROWS) {
             // The row is on the layer the circuit's cables are on, so it has their colour and their line type.
             let usage = CableUsage::parse(&r.usage).unwrap_or_default();
             let layer = cable_layer_of(usage, &r.name);
             pieces.push(HvacPiece { layer, kind: EntityKind::Line(Line { a: v3(Vec2::new(0.0, y)), b: v3(Vec2::new(sample, y)) }) });
-            let cable = r.section_mm2.map_or("-".to_string(), |s| format!("{}G{s}", if r.phases == "three" { 5 } else { 3 }));
+            let cable = r.cable.clone().unwrap_or_else(|| "-".into());
             let breaker = r.protection_a.or(r.rating_a).map_or("-".to_string(), |a| format!("{a:.0} A"));
             let text = format!("{}  {}  {cable}  {:.0} m  {:.1} kW  {breaker}", r.name, r.usage, r.cable_length_m, r.power_w / 1000.0);
             pieces.push(HvacPiece { layer, kind: label_left(Vec2::new(sample + 1.5 * h, y), h, text) });
             y -= 2.0 * h;
+        }
+        // The circuits there is no room for are at least counted.
+        let left = cabled().count().saturating_sub(MAX_ROWS);
+        if left > 0 {
+            pieces.push(HvacPiece { layer: CIRCUIT_LEGEND_LAYER, kind: label_left(Vec2::new(0.0, y), h, format!("+ {left}")) });
         }
         if y > -2.2 * h - 1e-9 {
             pieces.push(HvacPiece { layer: CIRCUIT_LEGEND_LAYER, kind: label_left(Vec2::new(0.0, y), h, "-".to_string()) });

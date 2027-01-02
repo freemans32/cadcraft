@@ -336,7 +336,6 @@ fn options_of(cmd: &str, p: &Value) -> Result<CircuitOptions> {
     Ok(o)
 }
 
-/// The tag a new device of `kind` takes: its prefix and the number after the devices of that prefix already drawn.
 /// The power and the network outlets of a socket block or a floor box; null gives the kind's back.
 fn outlets(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
     for (key, slot) in [("outlets", &mut d.outlets), ("dataOutlets", &mut d.data_outlets)] {
@@ -347,16 +346,15 @@ fn outlets(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
     Ok(())
 }
 
+/// The tag a new device of `kind` takes: its prefix and a number above those already drawn.
 fn next_tag(d: &cadcraft_doc::Drawing, kind: DeviceKind) -> String {
     let prefix = kind.tag_prefix();
-    let n = d
-        .model
-        .iter()
-        .filter_map(|e| device_of(e))
-        .filter(|p| p.name.strip_prefix(prefix).is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit())))
-        .count()
-        + 1;
-    format!("{prefix}{n}")
+    let number = |p: DeviceParams| {
+        let n = p.name.strip_prefix(prefix)?;
+        n[..n.find(|c: char| !c.is_ascii_digit()).unwrap_or(n.len())].parse::<u32>().ok()
+    };
+    let last = d.model.iter().filter_map(|e| device_of(e)).filter_map(number).max().unwrap_or(0);
+    format!("{prefix}{}", last.saturating_add(1))
 }
 
 fn put_device(s: &mut Session, p: &DeviceParams, at: Vec2, rotation: f64) -> Result<Handle> {
@@ -661,7 +659,8 @@ fn run_circuit_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = s.doc_mut()?;
     let mut changed = doc.edit_circuit(&name, &change).map_err(doc_err)?;
     if let Some(to) = str_param(p, "rename") {
-        changed += doc.rename_circuit(&name, to).map_err(doc_err)?;
+        // The cables just changed are among those.
+        changed = doc.rename_circuit(&name, to).map_err(doc_err)?;
     }
     Ok(json!({ "changed": changed }))
 }
@@ -672,7 +671,7 @@ fn run_assign(s: &mut Session, p: &Value) -> Result<Value> {
     if hs.is_empty() || hs.len() > MAX_EDITED {
         return Err(bad(CMD, "select 1 to 10000 objects"));
     }
-    let circuit = str_param(p, "circuit").unwrap_or("").to_string();
+    let circuit = str_param(p, "circuit").ok_or_else(|| bad(CMD, "`circuit` is required (\"\" takes the objects off their circuit)"))?.to_string();
     let n = s.doc_mut()?.assign_circuit(&hs, &circuit).map_err(doc_err)?;
     Ok(json!({ "changed": n }))
 }
@@ -783,7 +782,10 @@ impl Interactive for DeviceAddM {
                 let place = self.origin(d, &dp, at);
                 let (place, turn) = device_seat(d, &s.space(), &dp, place, 0.0);
                 match put_device(s, &dp, place, turn) {
-                    Ok(_) => s.last_used.device = DeviceLastUsed { kind: self.kind, circuit: self.circuit.clone() },
+                    Ok(_) => {
+                        s.last_used.device = DeviceLastUsed { kind: self.kind, circuit: self.circuit.clone() };
+                        s.doc_mut()?.refresh_circuit_legends();
+                    }
                     Err(e) => s.echo(e.to_string()),
                 }
             }
@@ -883,10 +885,11 @@ impl Interactive for CableAddM {
                 None => s.echo("Enter Power, Lighting, Data or Safety."),
             },
             (CableAsk::Section, Some(t)) => {
-                self.last.written = None;
                 if t.eq_ignore_ascii_case("auto") {
+                    self.last.written = None;
                     (self.last.section_mm2, self.last.cores, self.last.earth, self.last.shielded) = (None, None, false, false);
                 } else if let Some(spec) = parse_cable_spec(&t) {
+                    self.last.written = None;
                     (self.last.section_mm2, self.last.cores, self.last.earth, self.last.shielded) =
                         (Some(spec.section_mm2), spec.cores, spec.earth, spec.shielded);
                 } else if t.chars().count() <= 80 && !t.chars().any(char::is_control) {
@@ -937,6 +940,7 @@ impl Interactive for CableAddM {
                     self.pts.pop();
                     if let Some(h) = self.handles.pop() {
                         s.doc_mut()?.remove_entity(h);
+                        s.doc_mut()?.refresh_circuit_legends();
                     }
                 }
                 _ => {}
@@ -945,7 +949,10 @@ impl Interactive for CableAddM {
                 if let Some(prev) = self.pts.last().copied() {
                     let params = cable_params(s, &self.last)?;
                     match add_run(s, &params, prev, p) {
-                        Ok(h) => self.handles.push(h),
+                        Ok(h) => {
+                            self.handles.push(h);
+                            s.doc_mut()?.refresh_circuit_legends();
+                        }
                         Err(e) => {
                             s.echo(e.to_string());
                             return Ok(Step::Continue);

@@ -169,19 +169,23 @@ fn run_trunkingadd(s: &mut Session, p: &Value) -> Result<Value> {
     }
     tp.reserve_percent = number(CMD, p, "reserve")?;
     let just = RunJust::param(CMD, p)?.unwrap_or_default();
-    let offs = vec![offset(just, &tp); pts.len().saturating_sub(1)];
+    let slant = Slant::read(CMD, p, "steepness", tp.level_mm.unwrap_or(0.0), &pts)?;
+    // A run that slopes goes on from the points as one more, on the same side of them.
+    let mut all = pts.clone();
+    let sloping = slant.as_ref().zip(pts.last().copied()).filter(|((slant, _), _)| !slant.upright());
+    all.extend(sloping.map(|((slant, dir), at)| slant.end(tp.units, at, *dir)));
+    let offs = vec![offset(just, &tp); all.len().saturating_sub(1)];
     let mut handles = Vec::new();
     for k in 0..offs.len() {
-        let (a, b) = super::duct::shifted(&pts, &offs, k);
-        handles.push(add_run(s, &tp, a, b)?.hex());
-    }
-    if let (Some((slant, dir)), Some(at)) = (Slant::read(CMD, p, "steepness", tp.level_mm.unwrap_or(0.0), &pts)?, pts.last().copied()) {
-        let h = if slant.upright() {
-            add_rise(s, &tp, at, dir.angle(), slant.rise_mm)?
-        } else {
-            add_run(s, &slanted(&slant, &tp), at, slant.end(tp.units, at, dir))?
+        let (a, b) = super::duct::shifted(&all, &offs, k);
+        let run = match &slant {
+            Some((slant, _)) if k + 1 == pts.len() => slanted(slant, &tp),
+            _ => tp.clone(),
         };
-        handles.push(h.hex());
+        handles.push(add_run(s, &run, a, b)?.hex());
+    }
+    if let (Some((slant, dir)), Some(at)) = (slant.filter(|x| x.0.upright()), pts.last().copied()) {
+        handles.push(add_rise(s, &tp, at, dir.angle(), slant.rise_mm)?.hex());
     }
     Ok(json!({ "handles": handles }))
 }

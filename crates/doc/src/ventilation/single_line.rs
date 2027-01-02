@@ -134,8 +134,8 @@ impl crate::Drawing {
         }];
         let (busbar_y, mut x0, mut count) = (-2600.0, 0.0, 0usize);
         for (name, supply, members) in &groups {
-            let n = members.len().min(MAX_BRANCHES.saturating_sub(count)).max(1);
-            let width = n as f64 * BRANCH_MM;
+            let n = members.len().min(MAX_BRANCHES.saturating_sub(count));
+            let width = n.max(1) as f64 * BRANCH_MM;
             let xc = x0 + width / 2.0;
             // The origin, the main breaker and the board's name above the busbar.
             pieces.push(HvacPiece { layer: SINGLE_LINE_LAYER, kind: line((u(xc), u(-900.0)), (u(xc), u(-1500.0))) });
@@ -165,8 +165,11 @@ impl crate::Drawing {
                 pieces.push(down(-4000.0, -6000.0));
                 let breaker = r.protection_a.or(r.rating_a).map_or("-".to_string(), |a| format!("{a:.0} A {}", p.options.curve.to_ascii_uppercase()));
                 pieces.push(HvacPiece { layer, kind: label_left(Vec2::new(u(x + 300.0), u(-3650.0)), h, breaker) });
-                let cable =
-                    r.section_mm2.or(r.required_section_mm2).map_or("-".to_string(), |s| format!("{}G{s}", if r.phases == "three" { 5 } else { 3 }));
+                let cable = r
+                    .cable
+                    .clone()
+                    .or_else(|| r.required_section_mm2.map(|s| format!("{}G{s}", if r.phases == "three" { 5 } else { 3 })))
+                    .unwrap_or_else(|| "-".into());
                 pieces.push(HvacPiece {
                     layer,
                     kind: label_left(Vec2::new(u(x + 150.0), u(-4700.0)), h, format!("{cable}  {:.0} m", r.cable_length_m)),
@@ -208,10 +211,11 @@ impl crate::Drawing {
                 pieces.push(HvacPiece { layer, kind: rect(u(x), u(y), u(BRANCH_MM * 0.8), u(500.0)) });
                 pieces.push(HvacPiece { layer, kind: label(Vec2::new(u(x), u(y)), h, text.clone()) });
                 if k + 1 < boxes.len() {
-                    pieces.push(HvacPiece { layer, kind: line((u(x), u(y - 250.0)), (u(x), u(y - 1050.0))) });
+                    pieces.push(HvacPiece { layer, kind: line((u(x), u(y - 500.0)), (u(x), u(y - 800.0))) });
                 }
             }
-            x0 += BRANCH_MM * 1.2;
+            // (A box is 0.8 of a branch to each side.)
+            x0 += BRANCH_MM * 1.8;
         }
         if groups.is_empty() && pv.is_empty() {
             pieces.push(HvacPiece { layer: SINGLE_LINE_LAYER, kind: label_left(Vec2::new(0.0, u(-600.0)), h, "-".to_string()) });
@@ -267,8 +271,13 @@ impl crate::Drawing {
                 board: if board.is_empty() { "-".into() } else { board },
             });
         }
-        let micro_board = devices.iter().find(|d| d.kind == DeviceKind::MicroInverter).map(|d| board_of(&d.circuit)).unwrap_or_default();
-        if wanted.is_empty() || same_network(&micro_board, wanted) {
+        // A field does not say which micro-inverters are its own: where they are on several boards, all of those are named.
+        let mut boards: Vec<String> = devices.iter().filter(|d| d.kind == DeviceKind::MicroInverter).map(|d| board_of(&d.circuit)).collect();
+        boards.retain(|b| !b.is_empty());
+        boards.sort();
+        boards.dedup();
+        let micro_board = boards.join(" / ");
+        if wanted.is_empty() || boards.iter().any(|b| same_network(b, wanted)) {
             for (name, n, wc, count) in micro {
                 out.push(PvColumn {
                     modules: format!("{name}  {n} modules  {:.2} kWc", wc / 1000.0),

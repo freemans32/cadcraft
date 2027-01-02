@@ -196,3 +196,50 @@ fn a_network_can_start_at_a_riser_when_its_outdoor_unit_is_on_another_floor() {
     assert_eq!(n.index, 25.0);
     assert_eq!(r.unconnected.len(), 1, "the other unit is on no pipe");
 }
+
+#[test]
+fn a_mirrored_joint_is_joined_where_it_is_drawn() {
+    let mut d = Drawing::new_metric();
+    equipment(&mut d, EquipmentKind::VrfOutdoor, 10.0, (0.0, 0.0));
+    let (h, joint) = part(&mut d, "Refrigerant Y joint, index below 200", (3000.0, 0.0));
+    d.modify_entity(h, |e| {
+        if let crate::EntityKind::Insert(i) = &mut e.kind {
+            i.scale.y = -1.0;
+        }
+    })
+    .unwrap();
+    let mirrored = |p: Vec2| Vec2::new(p.x, -p.y);
+    link(&mut d, Vec2::new(500.0, 0.0), mirrored(port(&joint, (3000.0, 0.0), None, 0)));
+    for (o, kw) in [(0, 2.5), (1, 3.5)] {
+        let at = mirrored(port(&joint, (3000.0, 0.0), Some(o), 0));
+        let end = Vec2::new(at.x + 2000.0, at.y + if o == 0 { 3000.0 } else { -3000.0 });
+        link(&mut d, at, end);
+        equipment(&mut d, EquipmentKind::Cassette, kw, (end.x, end.y));
+    }
+    let r = d.check_refrigerant().unwrap();
+    assert_eq!((r.networks[0].units, r.unconnected.len()), (2, 0), "{r:?}");
+}
+
+#[test]
+fn a_network_goes_on_past_a_shaft_by_the_end_that_is_out_of_it() {
+    let mut d = Drawing::new_metric();
+    equipment(&mut d, EquipmentKind::VrfOutdoor, 10.0, (-5000.0, 50.0));
+    ref_riser(&mut d, (0.0, -200.0), None);
+    link(&mut d, Vec2::new(-4500.0, 50.0), Vec2::new(20.0, 50.0));
+    // On two other floors, pipes that start at the far side of the shaft and cross it back.
+    for floor in ["R+1", "R+2"] {
+        let before: Vec<_> = d.model.iter().map(|e| e.handle).collect();
+        link(&mut d, Vec2::new(580.0, 50.0), Vec2::new(-300.0, 50.0));
+        equipment(&mut d, EquipmentKind::Cassette, 2.5, (-700.0, 50.0));
+        let new: Vec<_> = d.model.iter().map(|e| e.handle).filter(|h| !before.contains(h)).collect();
+        for h in new {
+            d.modify_entity(h, |e| e.common.xdata = crate::with_level(&e.common.xdata, floor)).unwrap();
+        }
+    }
+    let ground: Vec<_> = d.model.iter().filter(|e| crate::storey_key(&e.common.xdata) == 0).map(|e| e.handle).collect();
+    for h in ground {
+        d.modify_entity(h, |e| e.common.xdata = crate::with_level(&e.common.xdata, "RDC")).unwrap();
+    }
+    let r = d.check_refrigerant().unwrap();
+    assert_eq!((r.networks.len(), r.networks[0].units), (1, 2), "{r:?}");
+}

@@ -80,6 +80,9 @@ impl FloorAsk {
         let limits = (20.0..=500.0).contains(&self.max_length_m)
             && (1.0..=200.0).contains(&self.max_loss_kpa)
             && (TUBE_CLEAR_MM..=1000.0).contains(&self.edge_mm);
+        if !(0.0..=1000.0).contains(&self.depth_mm) {
+            return Err(invalid("The tube of a heated floor is 0 to 1000 mm under the finished floor."));
+        }
         if !limits {
             return Err(invalid("A loop is 20 to 500 m long at the most, loses 1 to 200 kPa at the most and stays 50 to 1000 mm from the walls."));
         }
@@ -371,12 +374,13 @@ impl Drawing {
         if tasks.is_empty() {
             return Ok(plan);
         }
-        let mut given: HashMap<String, u32> = HashMap::new();
+        // The loops a manifold has, and the highest number in their marks.
+        let mut given: HashMap<String, (u32, u32)> = HashMap::new();
         for p in self.on_floor(storey).filter_map(|e| floor_loop_of(e)) {
             // The number after the last point of its mark: the next one is after the highest.
             let n = p.tag.rsplit('.').next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(0).min(100_000);
             let last = given.entry(p.manifold).or_default();
-            *last = (*last).max(n);
+            *last = (last.0 + 1, last.1.max(n));
         }
         for e in self.on_floor(storey) {
             if let (EntityKind::Insert(i), Some(q)) = (&e.kind, equipment_of(e))
@@ -384,7 +388,7 @@ impl Drawing {
             {
                 plan.manifolds.push(FloorManifold {
                     handle: Some(e.handle),
-                    outlets: given.get(&q.name).copied().unwrap_or(0),
+                    outlets: given.get(&q.name).map_or(0, |g| g.0),
                     name: q.name,
                     at: i.insert.xy() * mm,
                     rotation: i.rotation,
@@ -407,13 +411,13 @@ impl Drawing {
             let m = plan.manifolds[k].clone();
             let mut group = Group { site: &site, ask, water: (water.flow_c, water.return_c), manifold: &m, units, turn: m.rotation };
             let found = group.solve(&mine)?;
-            let mut number = m.outlets;
+            let (mut number, mut outlets) = (given.get(&m.name).map_or(0, |g| g.1), m.outlets);
             for (t, r) in mine.iter().zip(found) {
                 let Some(room) = plan.rooms.get_mut(t.index) else { continue };
                 room.manifold = k;
                 (room.state, room.troubles, room.gives_w) = (r.state, r.troubles, r.gives_w);
                 for (mut p, length) in r.loops {
-                    number += 1;
+                    (number, outlets) = (number + 1, outlets + 1);
                     p.tag = format!("{}.{number}", m.name);
                     p.manifold = m.name.clone();
                     p.room = room.name.clone();
@@ -424,7 +428,7 @@ impl Drawing {
                 site.laid.push(p.outline.iter().map(|q| *q * mm).collect());
                 site.laid.push(ribbon(&p.lead.iter().map(|q| *q * mm).collect::<Vec<_>>()));
             }
-            plan.manifolds[k].outlets = number;
+            plan.manifolds[k].outlets = outlets;
         }
         for m in &mut plan.manifolds {
             m.at = m.at / mm;

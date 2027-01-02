@@ -180,8 +180,8 @@ pub fn find_section(family: SectionFamily, number: u32) -> Option<&'static Steel
 /// The section a designation names ("IPN 200", "hea300", "IPE-240").
 pub fn parse_section(text: &str) -> Option<&'static SteelSection> {
     let family = SectionFamily::parse(text)?;
-    let digits: String = text.trim().chars().skip_while(|c| c.is_ascii_alphabetic()).filter(char::is_ascii_digit).collect();
-    find_section(family, digits.parse().ok()?)
+    let number = text.trim().trim_start_matches(|c: char| c.is_ascii_alphabetic()).trim_start_matches(|c: char| c == '-' || c.is_whitespace());
+    find_section(family, number.parse().ok()?)
 }
 
 /// The sections of a family, from the smallest.
@@ -224,6 +224,7 @@ mod tests {
         }
         assert_eq!(parse_section("HEA 300").map(|s| s.kg_m), Some(88.3));
         assert_eq!(parse_section("IPN 205"), None);
+        assert_eq!(parse_section("IPE 20.0"), None);
         assert_eq!(parse_section("XYZ 200"), None);
         assert_eq!(parse_section("200"), None);
         assert_eq!(parse_section(""), None);

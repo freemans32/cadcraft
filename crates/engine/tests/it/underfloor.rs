@@ -228,3 +228,36 @@ fn a_room_takes_the_covering_of_its_slab_unless_one_is_given() {
     let thick = lay(Some(on("Moquette", 20.0)), json!({}));
     assert!(thick.2.contains("insulating") && !carpet.2.contains("insulating") && thick.1 < carpet.1, "{thick:?}");
 }
+
+#[test]
+fn a_manifold_counts_its_loops_and_a_depth_out_of_reach_keeps_the_old_ones() {
+    let (mut s, rooms) = storey(1.0);
+    s.execute("underfloor", &json!({})).unwrap();
+    let loops = |s: &Session| s.doc().unwrap().loop_settings();
+    let before = loops(&s);
+    assert!(before.len() > 2);
+    assert!(s.execute("underfloor", &json!({ "replace": true, "depth": -10 })).is_err());
+    assert_eq!(loops(&s).len(), before.len());
+    // Only the last loop is left, then those of one room are laid: the marks go on, the outlets are the loops.
+    let (last, rest) = before.split_last().unwrap();
+    s.execute("erase", &json!({ "handles": rest.iter().map(|q| q.handle.clone()).collect::<Vec<_>>() })).unwrap();
+    let room = rooms.iter().find(|r| {
+        let name = cadcraft_doc::space_of(s.doc().unwrap().entity(handle(r)).unwrap()).unwrap().name;
+        name != last.room && rest.iter().any(|q| q.room == name)
+    });
+    let r = s.execute("underfloor", &json!({ "rooms": [room.unwrap()] })).unwrap();
+    let now = loops(&s);
+    assert_eq!(r["manifolds"][0]["outlets"].as_u64(), Some(now.len() as u64), "{r}");
+    assert_eq!(now.iter().filter(|q| q.tag == last.tag).count(), 1);
+    // A loop drawn twice as large has twice the tube.
+    let long = now[0].length_m;
+    s.doc_mut()
+        .unwrap()
+        .modify_entity(handle(&json!(now[0].handle)), |e| {
+            if let cadcraft_doc::EntityKind::Insert(i) = &mut e.kind {
+                (i.scale.x, i.scale.y) = (2.0, 2.0);
+            }
+        })
+        .unwrap();
+    assert!((loops(&s)[0].length_m - 2.0 * long).abs() < 1e-6);
+}

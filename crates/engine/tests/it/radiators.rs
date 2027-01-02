@@ -11,7 +11,9 @@ fn room(k: f64, clockwise: bool) -> (Session, Vec<String>) {
     let at = |v: [[f64; 2]; 4]| v.map(|p| [p[0] * k, p[1] * k]);
     let corners = at([[0.0, 0.0], [5000.0, 0.0], [5000.0, 4000.0], [0.0, 4000.0]]);
     let walls: Vec<String> = (0..4)
-        .map(|i| s.execute("walladd", &json!({ "points": [corners[i], corners[(i + 1) % 4]], "height": 2500 })).unwrap()["handle"].as_str().unwrap().into())
+        .map(|i| {
+            s.execute("walladd", &json!({ "points": [corners[i], corners[(i + 1) % 4]], "height": 2500 })).unwrap()["handle"].as_str().unwrap().into()
+        })
         .collect();
     let mut inner = at([[100.0, 100.0], [4900.0, 100.0], [4900.0, 3900.0], [100.0, 3900.0]]);
     if clockwise {
@@ -77,4 +79,23 @@ fn a_door_and_a_french_window_are_kept_clear_and_a_lack_of_room_is_said() {
     // Radiators that give next to nothing: every wall is taken, and the rest is said.
     let r = s.execute("radiators", &json!({ "perMetre": 60 })).unwrap();
     assert!(r["rooms"][0]["state"] == "short" && r["rooms"][0]["gives"].as_f64() < r["rooms"][0]["needs"].as_f64(), "{r}");
+}
+
+#[test]
+fn a_long_wall_takes_as_many_radiators_as_the_power_asks_for() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("spaceadd", &json!({ "points": [[0, 0], [30000, 0], [30000, 30000], [0, 30000]], "name": "Hall", "use": "office" })).unwrap();
+    // A catalogue number may be given as a number.
+    let r = s.execute("radiators", &json!({ "type": 33, "height": 900 })).unwrap();
+    let room = &r["rooms"][0];
+    let list = room["radiators"].as_array().unwrap();
+    assert!(room["needs"].as_f64().unwrap() > 10_000.0 && room["state"] == "placed" && list.len() > 4, "{r}");
+    let boxes: Vec<_> = list.iter().map(|x| place(&s, &x["handle"], 1.0)).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!((a.0 - b.0).abs() >= a.2 + b.2 || (a.1 - b.1).abs() >= a.3 + b.3, "{a:?} on {b:?}");
+        }
+    }
+    assert!(s.execute("radiators", &json!({ "type": 12 })).is_err());
 }

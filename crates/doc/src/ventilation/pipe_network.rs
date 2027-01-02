@@ -496,6 +496,16 @@ impl Carried {
         }
     }
 
+    /// Whether the largest pipe there is, `size`, is still beyond the limits.
+    fn beyond(&self, size: &cadcraft_hvac::PipeSizing, criteria: &PipeCriteria) -> bool {
+        let fastest = match self {
+            Carried::Water(..) => cadcraft_hvac::max_velocity_ms(size.dn_mm),
+            Carried::Gas(gas) => gas.max_velocity_ms.unwrap_or(f64::INFINITY),
+            Carried::Drain => return false,
+        };
+        size.velocity_ms > criteria.max_velocity_ms.unwrap_or(fastest) || size.gradient_pa_m > criteria.max_gradient_pa_m
+    }
+
     /// What a part in the line loses with `flow` m³/h.
     fn part_loss_kpa(&self, part: &super::PartParams, fluid: &Air, flow: f64, size: &cadcraft_hvac::PipeSizing) -> f64 {
         match self {
@@ -595,6 +605,10 @@ fn size_tree(
         let (flow, size) = carried.size(load, p.imposed.then_some(p.dn_mm), &criteria, slope).map_err(hvac)?;
         if !p.imposed {
             p.dn_mm = size.dn_mm;
+            if carried.beyond(&size, &criteria) {
+                let (x, y, q) = (r.a.x, r.a.y, flow / 3.6);
+                warnings.push(format!("the {} run at ({x:.0}, {y:.0}) is too small for its {q:.2} l/s, and no larger tube is known", p.tag()));
+            }
         } else if matches!(carried, Carried::Water(..)) && size.velocity_ms > cadcraft_hvac::max_velocity_ms(p.dn_mm) {
             warnings.push(format!("the {} run at ({:.0}, {:.0}) is too small for its flow: {:.2} m/s", p.tag(), r.a.x, r.a.y, size.velocity_ms));
         } else if matches!(carried, Carried::Drain) && check_condensate_drain(p.dn_mm, slope).map_err(hvac)?.1 < load {

@@ -4,7 +4,7 @@ use cadcraft_doc::{EquipmentKind, EquipmentParams, Handle, HvacUnits, PanelType,
 use serde_json::{Value, json};
 
 use super::scope::Scope;
-use super::{CommandSpec, bad, reject_unknown_params, str_param};
+use super::{CommandSpec, bad, reject_unknown_params};
 use crate::{EngineError, Result, Session};
 
 const CMD: &str = "radiators";
@@ -38,8 +38,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     reject_unknown_params(CMD, p, &["type", "height", "perMetre", "rooms", "allLevels"])?;
     let scope = Scope::of(CMD, s, p)?;
     let mut ask = RadiatorAsk::default();
-    if let Some(t) = str_param(p, "type") {
-        ask.panels = PanelType::parse(t).ok_or_else(|| bad(CMD, "`type` is 11, 21, 22 or 33"))?;
+    if let Some(t) = p.get("type").filter(|t| !t.is_null()) {
+        let name = t.as_str().map_or_else(|| t.to_string(), str::to_string);
+        ask.panels = PanelType::parse(&name).ok_or_else(|| bad(CMD, "`type` is 11, 21, 22 or 33"))?;
     }
     ask.height_mm = number(p, "height")?.unwrap_or(ask.height_mm);
     ask.w_per_m = number(p, "perMetre")?;
@@ -47,7 +48,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some(Value::Null) => None,
         Some(v) => {
             let list = v.as_array().ok_or_else(|| bad(CMD, "`rooms` must be a list of handles"))?;
-            Some(list.iter().map(|h| h.as_str().and_then(Handle::parse_hex).ok_or_else(|| bad(CMD, "`rooms` must be handles"))).collect::<Result<_>>()?)
+            Some(
+                list.iter()
+                    .map(|h| h.as_str().and_then(Handle::parse_hex).ok_or_else(|| bad(CMD, "`rooms` must be handles")))
+                    .collect::<Result<_>>()?,
+            )
         }
     };
     let d = s.doc()?;
@@ -97,7 +102,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             q.radiator = Some(RadiatorFit::of(Some(spot.dt50_w / 1000.0), ask.height_mm));
             let h = s.doc_mut()?.add_equipment(&space, common.clone(), &q, spot.at, spot.rotation).map_err(|e| EngineError::Other(e.to_string()))?;
             created.push(h.hex());
-            list.push(json!({ "handle": h.hex(), "length": spot.length_mm, "power": spot.dt50_w, "gives": spot.gives_w, "underWindow": spot.under_window }));
+            list.push(
+                json!({ "handle": h.hex(), "length": spot.length_mm, "power": spot.dt50_w, "gives": spot.gives_w, "underWindow": spot.under_window }),
+            );
         }
         let gives: f64 = room.spots.iter().map(|x| x.dt50_w).sum();
         match room.state {

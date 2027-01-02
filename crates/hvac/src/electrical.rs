@@ -78,8 +78,10 @@ pub fn max_voltage_drop_percent(usage: Usage, own_substation: bool) -> f64 {
 }
 
 /// The standard ratings of circuit breakers, A.
-pub const PROTECTION_RATINGS: [f64; 24] =
-    [2.0, 4.0, 6.0, 10.0, 13.0, 16.0, 20.0, 25.0, 32.0, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 320.0, 400.0, 500.0, 630.0, 800.0, 1000.0];
+pub const PROTECTION_RATINGS: [f64; 24] = [
+    2.0, 4.0, 6.0, 10.0, 13.0, 16.0, 20.0, 25.0, 32.0, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 320.0, 400.0, 500.0, 630.0, 800.0,
+    1000.0,
+];
 
 /// The smallest standard rating that is at least `ib` amperes.
 pub fn protection_rating(ib: f64) -> Result<f64> {
@@ -323,7 +325,8 @@ pub const SOURCE_COS_PHI: f64 = 0.3;
 /// single-phase circuit counting its neutral in the loop. `Ik = c U0 / |Zs + Zc|` with the source impedance `Zs = c U0 / Ik_source` (per phase)
 /// split by `SOURCE_COS_PHI` and the cable `Zc = L (R + jX)` with R at 20 °C.
 pub fn short_circuit_max_a(source_ka: f64, conductor: Conductor, section: f64, length_m: f64, phases: Phases) -> Result<f64> {
-    let source = checked("short-circuit current at the origin (kA)", source_ka, 0.1, 1000.0)?;
+    // (Far down a chain of small feeders little is left of it.)
+    let source = checked("short-circuit current at the origin (kA)", source_ka, 0.001, 1000.0)?;
     let s = checked("section (mm²)", section, 0.5, 1000.0)?;
     let l = checked("length (m)", length_m, 0.0, 100_000.0)? / 1000.0;
     let u0 = 230.0;
@@ -338,19 +341,26 @@ pub fn short_circuit_max_a(source_ka: f64, conductor: Conductor, section: f64, l
     Ok(C_MAX * u0 / z)
 }
 
+/// The impedance of a conductor in a fault, Ω/km: its resistance hot and, from 50 mm² up, its reactance, which counts for the more the larger it is.
+fn fault_ohm_km(conductor: Conductor, section: f64) -> f64 {
+    let x = if section >= 50.0 { REACTANCE_OHM_KM } else { 0.0 };
+    (resistivity_fault(conductor) / section).hypot(x)
+}
+
 /// The smallest short-circuit current at the end of a cable, A, between a phase and the protective conductor of the same section (m = 1):
-/// `Ik = 0.8 U0 / (R phase + R pe)`, the conductors hot. The source impedance is left out, on the safe side.
+/// `Ik = 0.8 U0 / (Z phase + Z pe)`, the conductors hot. The voltage at the board is taken to hold 80 % in the fault, which a weak source does not:
+/// see [`short_circuit_max_a`].
 pub fn short_circuit_min_a(conductor: Conductor, section: f64, length_m: f64) -> Result<f64> {
     let s = checked("section (mm²)", section, 0.5, 1000.0)?;
     let l = checked("length (m)", length_m, 0.001, 100_000.0)? / 1000.0;
-    Ok(0.8 * 230.0 / (2.0 * resistivity_fault(conductor) / s * l))
+    Ok(0.8 * 230.0 / (2.0 * fault_ohm_km(conductor, s) * l))
 }
 
-/// The longest cable, m, the magnetic trip of a breaker still sees the smallest short circuit at the end of: `0.8 U0 S / (2 ρ Im)`.
+/// The longest cable, m, the magnetic trip of a breaker still sees the smallest short circuit at the end of: `0.8 U0 / (2 Z Im)`.
 pub fn max_length_for_magnetic_m(conductor: Conductor, section: f64, trip_a: f64) -> Result<f64> {
     let s = checked("section (mm²)", section, 0.5, 1000.0)?;
     let im = checked("trip current (A)", trip_a, 1.0, 1.0e6)?;
-    Ok(0.8 * 230.0 * s / (2.0 * resistivity_fault(conductor) / 1000.0 * im))
+    Ok(0.8 * 230.0 / (2.0 * fault_ohm_km(conductor, s) / 1000.0 * im))
 }
 
 /// The curve of the magnetic trip of a breaker: the multiple of its rating at which it trips for sure (IEC 60898: B 5, C 10, D 20).
@@ -490,5 +500,14 @@ mod tests {
         assert_eq!(minimum_illuminance(RoomLighting::WorkRoom), 120.0);
         assert_eq!(k3(Insulation::Pvc, 38.0), Some(0.87), "the nearest hotter column");
         assert_eq!(k3(Insulation::Pvc, 70.0), None);
+    }
+
+    #[test]
+    fn a_large_section_gains_less_than_its_size_in_a_fault() {
+        let ik = |s: f64| short_circuit_min_a(Conductor::Copper, s, 85.0).unwrap();
+        assert!((ik(35.0) / ik(16.0) - 35.0 / 16.0).abs() < 1e-9, "resistance alone");
+        assert!(ik(185.0) > ik(120.0) && ik(185.0) / ik(16.0) < 0.9 * 185.0 / 16.0);
+        let far = max_length_for_magnetic_m(Conductor::Copper, 185.0, 8_000.0).unwrap();
+        assert!((short_circuit_min_a(Conductor::Copper, 185.0, far).unwrap() - 8_000.0).abs() < 1e-6, "the two agree");
     }
 }

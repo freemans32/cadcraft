@@ -664,7 +664,9 @@ impl crate::Drawing {
             })
         };
         let near = HvacUnits::of(self).to_units(MEET_MM);
-        let turns = |e: &End, o: &End| o.h != e.h && o.storey == e.storey && o.at.dist(e.at) <= near && (o.climb + e.climb).abs() > LEAST_CLIMB_RAD;
+        let level = |e: &End, o: &End| e.level.zip(o.level).is_none_or(|(a, b)| (a - b).abs() <= 2.0 * MEET_MM);
+        let joined = |e: &End, o: &End| o.h != e.h && o.storey == e.storey && o.at.dist(e.at) <= near && level(e, o);
+        let turns = |e: &End, o: &End| joined(e, o) && (o.climb + e.climb).abs() > LEAST_CLIMB_RAD;
         // Of two runs, the one that slopes more (the first, alike) has the elbow.
         let has = |i: usize, e: &End| {
             e.climb != 0.0

@@ -81,12 +81,21 @@ impl crate::Drawing {
                 out.push(r);
                 continue;
             };
+            if n.elsewhere > 0.0 {
+                r.warnings.push("units of other floors are only known by the index typed on the riser: their rooms are not checked".into());
+            }
+            if n.cut {
+                r.warnings.push(super::refrigerant::CUT.into());
+            }
+            // By its handle: two rooms may have one name.
+            let mut seen: Vec<Handle> = Vec::new();
             for h in &n.unit_handles {
                 let Some((EntityKind::Insert(i), own)) = self.entity(*h).map(|e| (&e.kind, crate::storey_key(&e.common.xdata))) else { continue };
                 let at = Vec2::new(i.insert.x, i.insert.y);
                 match rooms.iter().find(|x| !crate::storeys_apart(x.3, own) && cadcraft_geom::point_in_polygon(&x.2, at)) {
-                    Some((_, sp, ..)) => {
-                        if !r.rooms.iter().any(|x| x.space == sp.name) {
+                    Some((room, sp, ..)) => {
+                        if !seen.contains(room) {
+                            seen.push(*room);
                             let volume = sp.area_m2() * height_m;
                             let max = limit * volume;
                             r.rooms.push(ChargeRoom {
