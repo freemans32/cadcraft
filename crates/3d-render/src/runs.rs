@@ -560,6 +560,37 @@ impl Scene {
         }
     }
 
+    /// A duct straight up or down (see `DuctParams::is_vertical`): upright in the middle of its short plan length, with a mitred elbow towards
+    /// the run `met` at each end; an end with none is closed, at its level.
+    pub(crate) fn vertical_duct(&mut self, p: &DuctParams, (a, b): (Vec2, Vec2), met: [bool; 2], mm: f64, ink: (Ink, Handle)) {
+        let (len, u) = (a.dist(b), |v: f64| v / mm);
+        let (w, t) = (p.plan_width_mm(), p.plan_depth_mm());
+        let (Some(low), Some(high)) = (p.altitude_mm(), p.end_level_mm) else { return };
+        if !(len > 1e-9 && w > 0.0 && t > 0.0) {
+            return;
+        }
+        let (dir, mid) = ((b - a) / len, (a + b) / 2.0);
+        // A level run's axis is half its height over its level; a free end stops at its level.
+        let z = [low, high].map(|l| u(l + t / 2.0));
+        let z = [if met[0] { z[0] } else { u(low) }, if met[1] { z[1] } else { u(high) }];
+        // A hair off the vertical, so that the section does not turn about it.
+        let hair = dir * u(0.01);
+        let at = |p: Vec2, z: f64| Station::at(p.to3(z));
+        let mut path = vec![at(mid - hair, z[0]), at(mid + hair, z[1])];
+        if met[0] {
+            path.insert(0, at(mid - hair - dir * u(t), z[0]));
+        }
+        if met[1] {
+            path.push(at(mid + hair + dir * u(t), z[1]));
+        }
+        let coat = p.insulation.filter(|i| i.side == InsulationSide::Outside).map_or(0.0, |i| 2.0 * i.thickness_mm);
+        self.brush = of(if p.flexible || coat > 0.0 { "foil" } else { "galvanised" });
+        let section = if p.shape == DuctShape::Round { round(u((w + coat) / 2.0)) } else { oblong(u(w + coat), u(t + coat)) };
+        self.centres.extend([mid.to3(z[0]), mid.to3(z[1])]);
+        self.carry_ends(&path, &section, met.map(|m| !m), ink);
+        self.brush = 0;
+    }
+
     /// A pipe; `rise`: how much higher a drain is at its two ends than where it lets out, mm; `down`: how much lower the
     /// next length lies at each end, mm.
     pub(crate) fn pipe(&mut self, p: &PipeParams, (a, b): (Vec2, Vec2), rise: (f64, f64), (down, turns): ((f64, f64), [Option<Turn>; 2]), mm: f64, ink: (Ink, Handle)) {

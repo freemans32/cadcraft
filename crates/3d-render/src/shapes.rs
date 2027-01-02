@@ -439,9 +439,8 @@ impl Kit<'_> {
         }
         self.ink = Ink { rgb: PALE_ALUMINIUM, aci7: false };
         let axes = p.blade_axes();
-        // Closed, each reaches the next: a full roof.
-        let step = (d - 2.0 * post) / axes.len().max(1) as f64;
-        let (wide, thick, middle) = (p.blade_mm.max(step) / 2.0, 15.0, (under + top) / 2.0);
+        // The width the plan draws: closed, each reaches the next.
+        let (wide, thick, middle) = (p.blade_width_mm() / 2.0, 15.0, (under + top) / 2.0);
         let (s, c) = p.blade_deg.to_radians().sin_cos();
         for y in axes {
             let at = |a: f64, b: f64| (y + a * c - b * s, middle + a * s + b * c);

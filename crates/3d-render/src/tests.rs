@@ -1868,3 +1868,24 @@ fn a_scaled_fence_is_scaled_through_its_thickness() {
     let plain = off_line(1.0);
     assert!(off_line(2.0).iter().all(|y| plain.iter().any(|v| (y - 2.0 * v).abs() < 1e-6)));
 }
+
+/// A duct straight up stands between its levels, its section kept, and elbows into a run that reaches it.
+#[test]
+fn a_vertical_duct_stands_between_its_levels() {
+    use cadcraft_doc::{DuctParams, HvacUnits};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let run = DuctParams::of_size(355.0, None, HvacUnits::of(&d)).unwrap();
+    let up = DuctParams { level_mm: Some(0.0), end_level_mm: Some(3000.0), ..run.clone() };
+    let h = d.add_duct(&Space::Model, Common::default(), up, Vec2::new(3000.0, 0.0), Vec2::new(3020.0, 0.0)).unwrap();
+    // The extents of what the vertical run draws, along x, y and z.
+    let size = |d: &Drawing| {
+        let p: Vec<Vec3> = Scene::of_model(d).tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).collect();
+        let span = |f: fn(&Vec3) -> f64| p.iter().map(f).fold(f64::MIN, f64::max) - p.iter().map(f).fold(f64::MAX, f64::min);
+        (span(|p| p.x), span(|p| p.y), span(|p| p.z))
+    };
+    let alone = size(&d);
+    assert!((alone.2 - 3000.0).abs() < 20.0 && alone.0 < 400.0 && alone.1 > 340.0 && alone.1 < 400.0, "{alone:?}");
+    d.add_duct(&Space::Model, Common::default(), DuctParams { level_mm: Some(0.0), ..run }, Vec2::ZERO, Vec2::new(3000.0, 0.0)).unwrap();
+    assert!(size(&d).0 > alone.0 + 100.0, "an elbow towards the run at its foot");
+}

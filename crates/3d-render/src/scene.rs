@@ -1284,8 +1284,24 @@ impl Scene {
             return self.structure(e, &st, &world, (k, h), mm);
         } else if let Some((mut p, a, b)) = d.duct_ends(h) {
             p.level_mm = p.level_mm.or_else(|| looks.mounts.laid.get(&h).copied());
-            let turns = looks.turns.get(&h).copied().unwrap_or_default();
+            if p.is_vertical() {
+                // Which of its ends a run reaches, at the level of that end.
+                let met = [(a, p.altitude_mm()), (b, p.end_level_mm)].map(|(at, level)| {
+                    let ends = d.model.iter().filter(|o| o.handle != h).filter_map(|o| Some((d.duct_ends(o.handle)?, o.handle)));
+                    level.is_some_and(|level| {
+                        ends.into_iter().any(|((q, qa, qb), q_h)| {
+                            let low = q.level_mm.or_else(|| looks.mounts.laid.get(&q_h).copied()).or_else(|| q.altitude_mm());
+                            [(qa, low), (qb, q.end_level_mm.or(low))].into_iter().any(|(end, z)| {
+                                !q.is_vertical() && end.dist(at) * mm <= 30.0 && z.is_some_and(|z| (z - level).abs() < 1.0)
+                            })
+                        })
+                    })
+                });
+                self.vertical_duct(&p, (a, b), met, mm, (k, h));
+            } else {
+                let turns = looks.turns.get(&h).copied().unwrap_or_default();
             self.duct(&p, (a, b), (&looks.joined, looks.mounts.necks.get(&h).copied().unwrap_or_default(), turns), mm, (k, h));
+            }
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
             match p.rise_mm.filter(|r| r.abs() > 1e-9) {
                 Some(rise) => self.trunking_rise(&p, &world, rise, mm, (k, h)),
