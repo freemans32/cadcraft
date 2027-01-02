@@ -126,7 +126,11 @@ fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "railsupportadd";
     let at = point(CMD, p, "at")?.ok_or_else(|| bad(CMD, "`at` is required"))?;
     let mut r = fresh(s)?;
+    let was = r.mount;
     change(CMD, p, &mut r)?;
+    if r.mount != was && p.get("elevation").is_none_or(Value::is_null) {
+        r.elevation_mm = usual_elevation(&r);
+    }
     let mut rotation = number(CMD, p, "rotation")?.unwrap_or(0.0).to_radians();
     if let Some(to) = point(CMD, p, "to")? {
         r.validate().map_err(doc_err)?;

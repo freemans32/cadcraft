@@ -292,6 +292,7 @@ fn holes(cmd: &str, p: &Value) -> Result<Option<Vec<Vec<Vec2>>>> {
 }
 
 fn add(s: &mut Session, w: WalkParams) -> Result<Handle> {
+    w.check_held().map_err(doc_err)?;
     let (space, common) = (s.space(), s.current_common());
     s.doc_mut()?.add_walkway(&space, common, w).map_err(doc_err)
 }
@@ -328,7 +329,7 @@ fn run_setup(s: &mut Session, p: &Value, cmd: &'static str, kind: WalkKind) -> R
     change(cmd, p, &mut w)?;
     // Its example stays what it is.
     (w.kind, w.outlined) = (kind, false);
-    w.validate().map_err(doc_err)?;
+    w.validate().and_then(|()| w.check_held()).map_err(doc_err)?;
     let warnings = w.warnings();
     *setup_of(s, kind) = w;
     Ok(json!({ "warnings": warnings }))
@@ -529,7 +530,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(rings) = &holes {
             w.holes = rings.iter().map(|r| r.iter().filter_map(|q| s.doc().ok()?.block_point(*h, *q)).collect()).collect();
         }
-        w.validate().map_err(doc_err)?;
+        w.validate().and_then(|()| w.check_held()).map_err(doc_err)?;
         next.push((*h, w));
     }
     s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
@@ -547,7 +548,7 @@ fn like(m: &WalkParams, w: WalkParams) -> WalkParams {
         .accesses
         .into_iter()
         .map(|a| match stair.filter(|_| a.kind == AccessKind::Stair) {
-            Some(t) => WalkAccess { edge: a.edge, at: a.at, foot_mm: a.foot_mm, ..t.clone() },
+            Some(t) => WalkAccess { stair: t.stair.clone(), ..a },
             None => a,
         })
         .collect();
@@ -558,6 +559,7 @@ fn like(m: &WalkParams, w: WalkParams) -> WalkParams {
         outlined: w.outlined,
         height_mm: w.height_mm,
         rises_mm: w.rises_mm,
+        width_mm: w.width_mm,
         widths_mm: w.widths_mm,
         elevation_mm: w.elevation_mm,
         holes: w.holes,

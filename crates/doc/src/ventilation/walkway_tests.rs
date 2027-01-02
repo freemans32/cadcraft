@@ -1,4 +1,5 @@
 use super::*;
+use crate::ventilation::stairwork::StairShape;
 use crate::{Common, Drawing, Space};
 use cadcraft_geom::{Vec2, Vec3};
 
@@ -189,4 +190,101 @@ fn a_walkway_drawn_by_its_outline_has_that_floor_and_its_stair_at_an_end() {
     assert!(top.dist(Vec2::new(6000.0, 450.0)) < 1.0 || top.dist(Vec2::new(0.0, 450.0)) < 1.0, "{top:?}");
     assert!(p.quantities().iter().all(|q| q.object == WalkKind::Walkway.label()));
     assert_eq!(WalkParams::from_xdata(&p.to_xdata().unwrap()), Some(p));
+}
+
+#[test]
+fn the_beams_and_the_legs_of_a_platform_that_slopes_follow_its_floor() {
+    let ring = [(0.0, 0.0), (4000.0, 0.0), (4000.0, 2000.0), (0.0, 2000.0)];
+    let flat = walk(WalkKind::Platform, &ring);
+    let p = WalkParams { rises_mm: vec![0.0, 500.0, 500.0, 0.0], accesses: Vec::new(), ..flat.clone() };
+    let b = p.build();
+    let gap = p.height_mm - p.under_mm();
+    let floor = |at: Vec2| p.height_mm + at.x / 8.0;
+    for x in b.frame.bars.iter().filter(|x| x.role == WorkRole::Beam).flat_map(|x| [x.a, x.b]) {
+        assert!(x.z < floor(x.xy()) && x.z > floor(x.xy()) - gap, "{x:?}");
+    }
+    for x in b.frame.bars.iter().filter(|x| x.role == WorkRole::Leg) {
+        let top = if x.a.z > x.b.z { x.a } else { x.b };
+        assert!((floor(top.xy()) - gap - top.z).abs() < 1e-6, "{top:?}");
+    }
+    assert!(b.floor_m2 > flat.build().floor_m2);
+    // One that is twisted keeps its beams between its lowest corner and its highest one.
+    let twisted = WalkParams { rises_mm: vec![0.0, 500.0, 0.0, 0.0], ..p }.build();
+    assert!(twisted.frame.bars.iter().all(|x| x.a.z < flat.height_mm + 500.0 + 2000.0 && x.a.z.is_finite()));
+}
+
+#[test]
+fn a_platform_hangs_as_high_over_its_floor_as_a_walkway() {
+    let top = |p: WalkParams| {
+        let p = WalkParams { support: WalkSupport::Hangers, ..p };
+        (p.build().feet.iter().map(|f| f.z).fold(0.0, f64::max), p.height_mm + p.hang_mm)
+    };
+    for p in [
+        walk(WalkKind::Walkway, &[(0.0, 0.0), (4000.0, 0.0)]),
+        walk(WalkKind::Platform, &[(0.0, 0.0), (4000.0, 0.0), (4000.0, 2000.0), (0.0, 2000.0)]),
+    ] {
+        let (hung, asked) = top(p);
+        assert!((hung - asked).abs() < 1e-6, "{hung} {asked}");
+    }
+}
+
+#[test]
+fn supports_that_cannot_hold_the_floor_are_refused() {
+    let line = walk(WalkKind::Walkway, &[(0.0, 0.0), (4000.0, 0.0)]);
+    let ring = walk(WalkKind::Platform, &[(0.0, 0.0), (4000.0, 0.0), (4000.0, 2000.0), (0.0, 2000.0)]);
+    let on = |p: &WalkParams, support| WalkParams { support, ..p.clone() };
+    assert!(on(&line, WalkSupport::Brackets).check_held().is_ok());
+    assert!(on(&ring, WalkSupport::Brackets).check_held().is_err());
+    let low = WalkParams { height_mm: 60.0, ..line };
+    assert!(on(&low, WalkSupport::Legs).check_held().is_err());
+    assert!(on(&low, WalkSupport::Ends).check_held().is_ok());
+    // An old drawing that has one still opens, without feet under the ground.
+    assert!(on(&low, WalkSupport::Pads).build().frame.plates.iter().all(|p| p.thick_mm > 0.0));
+}
+
+#[test]
+fn the_takeoff_of_a_walkway_says_the_railing_the_ladder_and_the_ramp_it_has() {
+    let mut p = walk(WalkKind::Walkway, &[(0.0, 0.0), (4000.0, 0.0)]);
+    p.floor = WalkFloorKind::Wood;
+    p.rises_mm = vec![0.0, 200.0];
+    p.accesses =
+        vec![WalkAccess::new(AccessKind::Ladder, "end"), WalkAccess::new(AccessKind::Ladder, "side99"), WalkAccess::new(AccessKind::Ramp, "start")];
+    p.sides = vec![WalkSide { edge: "left1".into(), on: true, fill: Some(RailFill::Glass), height_mm: Some(1500.0) }];
+    let q = p.quantities();
+    let of = |item: &str| q.iter().filter(|l| l.item == item).collect::<Vec<_>>();
+    assert!(of("Railing").iter().any(|l| l.detail.contains("1500") && l.detail.contains(RailFill::Glass.label())), "{q:?}");
+    assert!(of("Railing").len() > 1);
+    let ladders = of("Ladder");
+    assert_eq!(ladders.iter().filter_map(|l| l.count).sum::<usize>(), 1);
+    assert!(ladders[0].detail.contains(&format!("{:.2} m", (p.height_mm + 200.0) / 1000.0)), "{ladders:?}");
+    let b = p.build();
+    assert!(b.frame.plates.iter().filter(|x| x.role == WorkRole::Floor).all(|x| x.finish == WorkFinish::Wood));
+    assert!(b.frame.bars.iter().filter(|x| x.role == WorkRole::Beam).all(|x| x.section == b.frame.bars[0].section));
+}
+
+#[test]
+fn a_spiral_up_one_step_arrives_on_the_floor() {
+    let mut p = walk(WalkKind::Platform, &[(0.0, 0.0), (4000.0, 0.0), (4000.0, 2000.0), (0.0, 2000.0)]);
+    p.accesses[0].stair.shape = StairShape::Spiral;
+    p.accesses[0].foot_mm = p.height_mm - 100.0;
+    let b = p.build();
+    let s = &b.stairs[0].built;
+    let top = s.left.iter().chain(&s.right).map(|q| q.z).fold(0.0, f64::max);
+    assert!((top - 100.0).abs() < 1e-6, "{top}");
+}
+
+#[test]
+fn a_gate_across_a_corner_closes_the_whole_opening() {
+    let path = [(0.0, 0.0), (1000.0, 0.0), (1000.0, 1000.0)].map(|(x, y)| Vec2::new(x, y).to3(0.0));
+    let open = |at_mm: f64| RailOpening { at_mm, width_mm: 400.0, kind: GateKind::Gate, flip: false };
+    let p = walk(WalkKind::Walkway, &[(0.0, 0.0), (4000.0, 0.0)]);
+    let gate = |at| {
+        let sizes = RailSizes { height_mm: 1100.0, post_spacing_mm: 1000.0, post_mm: 40.0, rail_mm: 40.0 };
+        let w = rail_work(&path, sizes, &p.rail, &[open(at)]).unwrap();
+        (w.gates[0].hinge, w.gates[0].shut)
+    };
+    let (a, b) = gate(800.0);
+    assert!(a.dist(Vec2::new(800.0, 0.0)) < 1.0 && b.dist(Vec2::new(1000.0, 200.0)) < 1.0, "{a:?} {b:?}");
+    let (a, b) = gate(300.0);
+    assert!((a.dist(b) - 400.0).abs() < 1e-6);
 }

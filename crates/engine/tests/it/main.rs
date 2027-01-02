@@ -275,6 +275,7 @@ mod convert_received;
 mod convertfiles;
 mod pipecircuit;
 mod projectsteps;
+mod walk_review;
 mod wallholes;
 mod pipe;
 mod pipe_review;

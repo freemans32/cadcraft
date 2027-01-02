@@ -979,3 +979,11 @@ Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenan
   - Poteaux et poutres : deux poutres qui se rejoignent par le bout font un angle plein ; une poutre s'arrête au vrai bord d'un poteau rond, et seulement sur son niveau ; une poutre agrandie est comptée à sa longueur ; une section en béton de moins de 100 mm ne devient plus dix fois trop grande.
   - Noms : un objet effacé ne fait plus donner deux fois le même numéro (toits, escaliers, garde-corps, clôtures, portails, etc.).
   - Métré : la longueur d'une pergola est dans la bonne colonne ; les noms avec un point ou un point-virgule restent entiers.
+
+- **Passerelles, garde-corps, supports sur rails, châssis et ascenseurs contrôlés par le relecteur automatique** (21 remarques, vérifiées dans le code, avec des essais).
+  - Passerelles : les poutres et les pieds d'une plateforme en pente suivent son plancher ; les tiges d'une plateforme suspendue montent à la hauteur demandée ; une rampe a le profil et le plancher de la passerelle. Un plancher trop bas pour ses poutres est refusé, comme les consoles murales sur un plancher dessiné par son contour (aucun mur n'y est désigné) : avant, elles manquaient sans le dire. Appliquer un modèle garde la largeur de la passerelle et de ses escaliers.
+  - Un escalier hélicoïdal d'une seule marche arrive à la bonne hauteur ; un portillon posé sur un angle ferme toute l'ouverture.
+  - Supports sur rails : une gaine en biais pèse sur sa vraie longueur (**un rail plus fort peut être demandé**) ; une gaine en pente est tenue au niveau où elle croise chaque support ; un cadre posé au sol est au sol.
+  - Châssis : un groupe se pose sur son toit, et non sur celui du dessus ; la pente d'un toit agrandi est juste ; une unité déjà au-dessus du toit garde son altitude quand aucune hauteur n'est choisie.
+  - Ascenseur : sans niveau courant, il part du niveau le plus bas ; sa porte ne dépasse plus la cabine.
+  - **Le métré change** : chaque garde-corps avec son vrai remplissage et sa vraie hauteur, les échelles qui existent vraiment avec leur hauteur, la surface d'un plancher en pente.
