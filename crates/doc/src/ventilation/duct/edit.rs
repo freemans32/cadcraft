@@ -218,7 +218,7 @@ impl crate::Drawing {
                 return Ok(false);
             }
             let r = p.units.to_units(p.plan_width_mm()) / 2.0;
-            let now_mm = p.cone(r).map_or(0.0, |c| c.1 * p.units.mm_per_unit);
+            let now_mm = p.cone().map_or(0.0, |c| c.1 * p.units.mm_per_unit);
             let mut shape = p.reducer_shape.unwrap_or(ReducerShape {
                 near_mm: [0.0; 2],
                 far_mm: [now_mm; 2],
@@ -228,7 +228,7 @@ impl crate::Drawing {
             // Where the pointer is across the run (mm from the axis, above it as the run reads), and where the corner's side is: a corner takes the difference.
             let up = Vec2::from_angle(i.rotation + std::f64::consts::FRAC_PI_2);
             let y_mm = p.units.mm_per_unit * (to - a).dot(up) / i.scale.y;
-            let (r_mm, r0_mm) = (r * p.units.mm_per_unit, p.cone(r).map_or(0.0, |c| c.0 * p.units.mm_per_unit));
+            let (r_mm, r0_mm) = (r * p.units.mm_per_unit, p.cone().map_or(0.0, |c| c.0 * p.units.mm_per_unit));
             let side = if index.is_multiple_of(2) { 1.0 } else { -1.0 };
             let across = |side_mm: f64| (y_mm - side * side_mm).clamp(-1.0e5, 1.0e5);
             match index {

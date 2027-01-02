@@ -41,6 +41,10 @@ trait RunParams {
     fn length_mm(&self) -> f64;
     fn elbow(&self) -> Option<DuctElbow>;
     fn reducer(&self) -> Option<DuctReducer>;
+    /// How long its reducer's cone is where nothing shortens it, mm.
+    fn cone_mm(&self) -> f64 {
+        0.0
+    }
     /// Drawing units per mm, and whether a narrower run laid along one side of a wider one (their axes apart, a side in line) joins it with a cone
     /// that is flat on that side (an eccentric reducer): ducts only.
     fn units_per_mm(&self) -> f64;
@@ -96,6 +100,9 @@ impl RunParams for DuctParams {
     }
     fn vertical(&self) -> bool {
         self.is_vertical()
+    }
+    fn cone_mm(&self) -> f64 {
+        self.cone_full_mm()
     }
     fn air_role(&self) -> Option<AirDirection> {
         self.air_set.then_some(self.air)
@@ -501,7 +508,9 @@ fn tight_elbows<P: RunParams>(
     holder: &mut [Option<usize>],
 ) {
     let Some(per_width) = P::TIGHT_RADIUS_PER_WIDTH else { return };
-    let mut room: Vec<f64> = runs.iter().map(|r| if r.params.reducer().is_some() { 0.4 } else { 0.95 } * r.params.length_mm()).collect();
+    // Beside a reducer there is what its cone leaves; a long cone gives way down to 0.4 of the run for the bend.
+    let free = |p: &P| (0.95 * p.length_mm() - p.cone_mm()).max(0.4 * p.length_mm());
+    let mut room: Vec<f64> = runs.iter().map(|r| free(&r.params)).collect();
     for (j, h) in joints.iter().zip(holder.iter()) {
         let Some(taken) = h.and_then(|s| next.get(j[s].0)).and_then(|n| n.0).map(|e| e.tangent_mm()) else { continue };
         for (k, _) in j {

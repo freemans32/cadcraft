@@ -169,7 +169,7 @@ impl DuctParams {
                 ..cut(PieceKind::Elbow, from_mm, to_mm)
             });
         }
-        if let (Some(r), Some((_, len, at_end))) = (self.reducer, self.cone(self.units.to_units(self.plan_width_mm()) / 2.0)) {
+        if let (Some(r), Some((_, len, at_end))) = (self.reducer, self.cone()) {
             let (from_mm, to_mm) = if at_end { (s1, s1 + len * mm) } else { (s0 - len * mm, s0) };
             out.push(PieceCut { detail: format!("{} / {}", r.from_label(), self.size_label()), ..cut(PieceKind::Reducer, from_mm, to_mm) });
         }

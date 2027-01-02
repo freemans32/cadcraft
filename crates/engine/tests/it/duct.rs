@@ -2452,4 +2452,12 @@ fn a_duct_goes_down_from_a_short_run_that_has_its_height_from_the_unit() {
     let runs = laid(&s);
     assert!(runs[0].0.level_mm.is_none() && runs[1].0.steps.len() == 1, "{:?}", runs[1].0.steps);
     assert!(runs[1].0.steps[0].shift_mm < -500.0);
+    // The stub is short and has the cone from a wider connection: the corner still gets its elbow, beside the cone, with the way down after it.
+    s.execute("ahuedit", &json!({"handle": unit, "portSizes": [400, 400, 400, 400]})).unwrap();
+    let runs = laid(&s);
+    assert!(runs[0].0.reducer.is_some(), "{:?}", runs[0].0);
+    assert!(runs.iter().filter(|r| r.0.elbow.is_some()).count() == 1, "{:?}", runs[0].0);
+    let (stub, down) = (&runs[0].0, &runs[1].0);
+    let (from, to) = stub.straight_range();
+    assert!(from > 0.0 && to > from && stub.trim_end_mm > 0.0 && down.steps[0].at_mm >= down.trim_start_mm - 1e-6);
 }
