@@ -6,7 +6,7 @@
 //!
 //! The module sizes in [`PV_MODULES`] are generic sizes to start from. Check them on the data sheet of the product that is chosen.
 
-use cadcraft_geom::{Vec2, point_in_polygon, shoelace};
+use cadcraft_geom::{Vec2, point_in_polygon};
 use serde::{Deserialize, Serialize};
 
 use super::part::{line, poly};
@@ -114,10 +114,58 @@ impl PvModel {
 
 /// Common sizes, without a make. These are typical values, to check on the data sheet of the product chosen.
 pub const PV_MODULES: &[PvModel] = &[
-    PvModel { id: "g430", name: "Generic 430 Wc", length_mm: 1722.0, width_mm: 1134.0, thickness_mm: 30.0, power_wc: 430.0, voc_v: 38.2, vmp_v: 32.1, isc_a: 14.0, imp_a: 13.4, weight_kg: 21.5 },
-    PvModel { id: "g500", name: "Generic 500 Wc", length_mm: 2094.0, width_mm: 1134.0, thickness_mm: 35.0, power_wc: 500.0, voc_v: 45.9, vmp_v: 38.4, isc_a: 13.8, imp_a: 13.0, weight_kg: 26.0 },
-    PvModel { id: "g580", name: "Generic 580 Wc", length_mm: 2278.0, width_mm: 1134.0, thickness_mm: 35.0, power_wc: 580.0, voc_v: 51.8, vmp_v: 43.4, isc_a: 14.1, imp_a: 13.4, weight_kg: 28.5 },
-    PvModel { id: "g380", name: "Generic 380 Wc, 72 cells", length_mm: 1956.0, width_mm: 992.0, thickness_mm: 40.0, power_wc: 380.0, voc_v: 46.0, vmp_v: 38.0, isc_a: 10.2, imp_a: 10.0, weight_kg: 22.5 },
+    PvModel {
+        id: "g430",
+        name: "Generic 430 Wc",
+        length_mm: 1722.0,
+        width_mm: 1134.0,
+        thickness_mm: 30.0,
+        power_wc: 430.0,
+        voc_v: 38.2,
+        vmp_v: 32.1,
+        isc_a: 14.0,
+        imp_a: 13.4,
+        weight_kg: 21.5,
+    },
+    PvModel {
+        id: "g500",
+        name: "Generic 500 Wc",
+        length_mm: 2094.0,
+        width_mm: 1134.0,
+        thickness_mm: 35.0,
+        power_wc: 500.0,
+        voc_v: 45.9,
+        vmp_v: 38.4,
+        isc_a: 13.8,
+        imp_a: 13.0,
+        weight_kg: 26.0,
+    },
+    PvModel {
+        id: "g580",
+        name: "Generic 580 Wc",
+        length_mm: 2278.0,
+        width_mm: 1134.0,
+        thickness_mm: 35.0,
+        power_wc: 580.0,
+        voc_v: 51.8,
+        vmp_v: 43.4,
+        isc_a: 14.1,
+        imp_a: 13.4,
+        weight_kg: 28.5,
+    },
+    PvModel {
+        id: "g380",
+        name: "Generic 380 Wc, 72 cells",
+        length_mm: 1956.0,
+        width_mm: 992.0,
+        thickness_mm: 40.0,
+        power_wc: 380.0,
+        voc_v: 46.0,
+        vmp_v: 38.0,
+        isc_a: 10.2,
+        imp_a: 10.0,
+        weight_kg: 22.5,
+    },
 ];
 
 /// The model of the catalogue called `id`.
@@ -171,7 +219,8 @@ pub enum PvSupport {
 }
 
 impl PvSupport {
-    pub const ALL: [PvSupport; 6] = [PvSupport::OnRoof, PvSupport::Ballast, PvSupport::Integrated, PvSupport::Ground, PvSupport::Canopy, PvSupport::Facade];
+    pub const ALL: [PvSupport; 6] =
+        [PvSupport::OnRoof, PvSupport::Ballast, PvSupport::Integrated, PvSupport::Ground, PvSupport::Canopy, PvSupport::Facade];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -503,6 +552,11 @@ impl PvArrayParams {
         }
     }
 
+    /// Whether row `r` faces the other way than the field: the second of each pair of racks set back to back.
+    pub(super) fn faces_back(&self, r: u32) -> bool {
+        self.support.in_racks() && self.back_to_back && r % 2 == 1
+    }
+
     /// Every module standing, in the block's coordinates (the first module's lower left corner at the origin), without the ones taken out.
     pub fn modules(&self) -> Vec<PvPlaced> {
         if self.validate().is_err() {
@@ -513,13 +567,21 @@ impl PvArrayParams {
         let (cos, sin) = (self.tilt_deg.to_radians().cos(), self.tilt_deg.to_radians().sin());
         let (f, u) = self.axes();
         let base = self.elevation_mm + self.clearance_mm;
+        // A field may have thousands of modules: each is looked up once. The first string that names one has it.
+        let gone: std::collections::HashSet<(u32, u32)> = self.removed.iter().copied().collect();
+        let mut strung: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
+        for (i, st) in self.strings.iter().enumerate() {
+            for m in &st.modules {
+                strung.entry(*m).or_insert(i as u32);
+            }
+        }
         let mut out = Vec::new();
         for r in 0..self.rows {
             let (up, rise, flipped) = self.row_place(r);
             // The lower edge of the row is `up` mm up the slope from the origin (against the facing direction); a flipped row faces the other way.
             let (start, towards_high) = (-f * (up / k), if flipped { f } else { -f });
             for c in 0..self.columns {
-                if self.removed.contains(&(r, c)) {
+                if gone.contains(&(r, c)) {
                     continue;
                 }
                 let x0 = f64::from(c) * (across + self.gap_mm) / k;
@@ -529,7 +591,7 @@ impl PvArrayParams {
                 let high_l = low_l + towards_high * plan_depth;
                 let high_r = low_r + towards_high * plan_depth;
                 let (lo, hi) = (base + rise, base + rise + depth * sin);
-                let string = self.strings.iter().position(|st| st.modules.contains(&(r, c))).map(|i| i as u32);
+                let string = strung.get(&(r, c)).copied();
                 out.push(PvPlaced { row: r, column: c, corners: [low_l, low_r, high_r, high_l], heights_mm: [lo, lo, hi, hi], string });
             }
         }
@@ -605,7 +667,15 @@ impl PvArrayParams {
 
     pub fn label_text(&self) -> String {
         let c = self.count();
-        format!("{} {} x {:.0} Wc = {:.2} kWc, {:.0}\u{b0} / {:.0}\u{b0}", self.name, c.modules, self.module.power_wc, c.kwc, self.tilt_deg, self.azimuth_deg())
+        format!(
+            "{} {} x {:.0} Wc = {:.2} kWc, {:.0}\u{b0} / {:.0}\u{b0}",
+            self.name,
+            c.modules,
+            self.module.power_wc,
+            c.kwc,
+            self.tilt_deg,
+            self.azimuth_deg()
+        )
     }
 
     /// The outline of each module, a line across its middle for the cells, an arrow down the slope and the label.
@@ -697,11 +767,6 @@ fn lowest_plane(roof: &super::RoofParams, p: Vec2) -> Option<(usize, (Vec2, f64)
     roof.height_terms().into_iter().enumerate().min_by(|a, b| (a.1.0.dot(p) + a.1.1).total_cmp(&(b.1.0.dot(p) + b.1.1)))
 }
 
-/// The number of the plane of the roof under `p` (the roof's block coordinates): two points are on the same pan when it is the same.
-pub fn roof_plane_index(roof: &super::RoofParams, p: Vec2) -> Option<usize> {
-    lowest_plane(roof, p).map(|x| x.0)
-}
-
 /// The slope of the roof plane under point `p` (the roof's block coordinates): the tilt and the direction the plane falls in (plan degrees from the x axis),
 /// and the height of the plane there, mm. The plane is the lowest of the roof's, as the roof's surface is.
 pub fn roof_plane_at(roof: &super::RoofParams, p: Vec2) -> Option<(f64, f64, f64)> {
@@ -713,6 +778,35 @@ pub fn roof_plane_at(roof: &super::RoofParams, p: Vec2) -> Option<(f64, f64, f64
     }
     let down = -g / g.len();
     Some((slope.atan().to_degrees(), down.y.atan2(down.x).to_degrees().rem_euclid(360.0), g.dot(p) + c))
+}
+
+/// What a roof pan is under a point of the drawing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoofPan {
+    /// The number of its plane: two points are on the same pan when it is the same.
+    pub plane: usize,
+    /// Its slope, and the way it falls in the drawing, degrees from the x axis.
+    pub tilt_deg: f64,
+    pub facing_deg: f64,
+    /// Its height there, mm.
+    pub height_mm: f64,
+}
+
+/// The pan of roof `e` under `at` (drawing coordinates), or its plane number `plane` carried on to there. The roof may be turned, scaled or mirrored.
+pub fn roof_pan_at(e: &crate::Entity, at: Vec2, plane: Option<usize>) -> Option<RoofPan> {
+    let EntityKind::Insert(i) = &e.kind else { return None };
+    let roof = super::roof_of(e)?;
+    let local = |p: Vec2| super::slab::world_to_block(i, p);
+    let p = local(at)?;
+    let (n, (g, c)) = match plane {
+        Some(n) => (n, *roof.height_terms().get(n)?),
+        None => lowest_plane(&roof, p)?,
+    };
+    // How much it rises for one unit each way in the drawing.
+    let rise = Vec2::new(g.dot(local(at + Vec2::new(1.0, 0.0))? - p), g.dot(local(at + Vec2::new(0.0, 1.0))? - p)) / roof.units.mm_per_unit;
+    let flat = rise.len() <= 1e-9;
+    let facing = if flat { 0.0 } else { (-rise).angle().to_degrees().rem_euclid(360.0) };
+    Some(RoofPan { plane: n, tilt_deg: if flat { 0.0 } else { rise.len().atan().to_degrees() }, facing_deg: facing, height_mm: g.dot(p) + c })
 }
 
 /// The distance from `p` to segment `a`-`b`.
@@ -749,7 +843,7 @@ fn closer_than(a: &[Vec2], b: &[Vec2], margin: f64) -> bool {
 
 impl PvArrayParams {
     /// The origin and the parameters of a field of this kind that fills `outline` (drawing coordinates) as well as it can: every module that fits inside
-    /// the outline moved in by `setback_mm` and keeps `margin_mm` from each of the `obstacles`. `self` gives the module, the support, the tilt and the
+    /// the outline at `setback_mm` from its edges and keeps `margin_mm` from each of the `obstacles`. `self` gives the module, the support, the tilt and the
     /// direction; its rows, columns and removed modules are worked out. `None` when no module fits.
     pub fn fill(&self, outline: &[Vec2], obstacles: &[Vec<Vec2>], setback_mm: f64, margin_mm: f64) -> Option<(Vec2, PvArrayParams)> {
         if outline.len() < 3 || self.validate().is_err() || !(setback_mm.is_finite() && margin_mm.is_finite()) {
@@ -765,20 +859,28 @@ impl PvArrayParams {
             let (pu, pf) = (p.dot(u), p.dot(f));
             (umin, umax, fmin, fmax) = (umin.min(pu), umax.max(pu), fmin.min(pf), fmax.max(pf));
         }
+        // No module is nearer than the setback to the sides of the box.
+        (umin, umax, fmin, fmax) = (umin + setback, umax - setback, fmin + setback, fmax - setback);
         // A try with one module's origin at the corner of the box: the lower edge of the first row is the largest f coordinate (facing side).
         let origin = u * umin + f * fmax;
         let (across, depth) = self.module_sides_mm();
         let plan_depth = depth * self.tilt_deg.to_radians().cos();
-        let first = self.row_place(1).0.max(plan_depth + self.gap_mm);
-        let columns = (((umax - umin) * k + self.gap_mm) / (across + self.gap_mm)).floor().max(1.0).min(f64::from(MAX_PV_COLUMNS)) as u32;
-        let rows = (((fmax - fmin) * k - plan_depth) / first.max(1.0)).floor().max(0.0).min(f64::from(MAX_PV_ROWS) - 1.0) as u32 + 1;
+        let columns = (((umax - umin) * k + self.gap_mm) / (across + self.gap_mm) + 1e-6).floor().clamp(0.0, f64::from(MAX_PV_COLUMNS)) as u32;
+        // The rows whose upper edge is in the box; on a wall they are all in the same place in plan, and their number stays.
+        let rows = if self.row_place(1).0 < 1.0 {
+            self.rows
+        } else {
+            let upper = |r: u32| self.row_place(r).0 + if self.faces_back(r) { 0.0 } else { plan_depth };
+            (0..MAX_PV_ROWS).take_while(|r| upper(*r) <= (fmax - fmin) * k + 1e-3).count() as u32
+        };
+        if rows == 0 || columns == 0 {
+            return None;
+        }
         let mut trial = PvArrayParams { rows, columns, removed: Vec::new(), ..self.clone() };
-        let inset = inset_outline(outline, setback);
         let mut removed = Vec::new();
         for m in trial.modules() {
             let corners: Vec<Vec2> = m.corners.iter().map(|p| *p + origin).collect();
-            let inside = !inset.is_empty() && corners.iter().all(|p| point_in_polygon(&inset, *p));
-            if !inside || obstacles.iter().any(|o| closer_than(&corners, o, margin)) {
+            if !inside_by(&corners, outline, setback, 0.1 / k) || obstacles.iter().any(|o| closer_than(&corners, o, margin)) {
                 removed.push((m.row, m.column));
             }
         }
@@ -791,32 +893,17 @@ impl PvArrayParams {
     }
 }
 
-/// `outline` moved in by `d` (drawing units), a mitre at each corner (the plain outlines of roofs).
-fn inset_outline(outline: &[Vec2], d: f64) -> Vec<Vec2> {
-    if d <= 0.0 {
-        return outline.to_vec();
-    }
-    let sign = if shoelace(outline) >= 0.0 { 1.0 } else { -1.0 };
-    let n = outline.len();
-    let normal = |a: Vec2, b: Vec2| {
-        let e = b - a;
-        let len = e.len();
-        if len <= 1e-12 { Vec2::ZERO } else { Vec2::new(e.y, -e.x) / len * sign }
-    };
-    let out: Vec<Vec2> = (0..n)
-        .map(|i| {
-            let (prev, at, next) = (outline[(i + n - 1) % n], outline[i], outline[(i + 1) % n]);
-            let (n0, n1) = (normal(prev, at), normal(at, next));
-            let k = 1.0 + n0.dot(n1);
-            let mut v = if k.abs() < 1e-9 { n0 } else { (n0 + n1) / k };
-            if v.len() > 4.0 {
-                v = v / v.len() * 4.0;
-            }
-            at - v * d
-        })
-        .collect();
-    // An outline moved in past nothing is no outline.
-    if shoelace(&out).signum() == shoelace(outline).signum() { out } else { Vec::new() }
+/// Whether polygon `a` is all in `outline`, no nearer than `margin` to its edges; `slack` is how far over that it may be.
+fn inside_by(a: &[Vec2], outline: &[Vec2], margin: f64, slack: f64) -> bool {
+    let middle = a.iter().fold(Vec2::ZERO, |s, p| s + *p) / a.len().max(1) as f64;
+    // Drawn in by the slack, so that a module may touch the edge.
+    let a: Vec<Vec2> = a.iter().map(|p| *p + (middle - *p).normalized() * slack).collect();
+    let pairs = |v: &[Vec2]| -> Vec<(Vec2, Vec2)> { v.iter().copied().zip(v.iter().copied().cycle().skip(1)).collect() };
+    let edges = pairs(outline);
+    a.iter().all(|p| point_in_polygon(outline, *p))
+        && pairs(&a)
+            .into_iter()
+            .all(|(p, q)| edges.iter().all(|(r, s)| !crossing(p, q, *r, *s) && dist_seg(p, *r, *s).min(dist_seg(*r, p, q)) >= margin - slack))
 }
 
 impl crate::Drawing {

@@ -14,7 +14,9 @@ fn a_field_on_a_roof_pan_takes_its_slope_and_stays_at_its_height_to_the_clearanc
     let (tilt, facing, height) = roof_plane_at(&roof, at).unwrap();
     assert!((tilt - 20.0).abs() < 1e-6, "{tilt}");
     let p = PvArrayParams { tilt_deg: tilt, facing_deg: facing, elevation_mm: height, rows: 2, columns: 3, ..PvArrayParams::default() };
-    let heights = |p: &PvArrayParams| p.modules().iter().flat_map(|m| m.corners.iter().zip(m.heights_mm).map(|(c, h)| (*c, h)).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let heights = |p: &PvArrayParams| {
+        p.modules().iter().flat_map(|m| m.corners.iter().zip(m.heights_mm).map(|(c, h)| (*c, h)).collect::<Vec<_>>()).collect::<Vec<_>>()
+    };
     for (c, h) in heights(&p) {
         let (_, _, roof_h) = roof_plane_at(&roof, at + c).unwrap();
         // Each corner is above the roof by the clearance, whatever its place on the pan.
@@ -56,7 +58,15 @@ fn the_gap_between_rows_grows_with_the_latitude_and_with_the_tilt() {
 /// Rows in racks stand further apart as the latitude goes up (their pitch uses the shade gap).
 #[test]
 fn rows_in_racks_stand_apart_by_the_shade_gap_unless_one_is_given() {
-    let racks = |lat, gap| PvArrayParams { support: PvSupport::Ballast, tilt_deg: 15.0, latitude_deg: lat, row_gap_mm: gap, rows: 2, columns: 1, ..PvArrayParams::default() };
+    let racks = |lat, gap| PvArrayParams {
+        support: PvSupport::Ballast,
+        tilt_deg: 15.0,
+        latitude_deg: lat,
+        row_gap_mm: gap,
+        rows: 2,
+        columns: 1,
+        ..PvArrayParams::default()
+    };
     let pitch = |p: &PvArrayParams| {
         let m = p.modules();
         m[0].corners[0].dist(m[1].corners[0])
@@ -93,7 +103,12 @@ fn a_fill_keeps_to_the_setback_and_off_the_obstacles_and_is_the_same_every_time(
 /// The data of a field survive the drawing's file and a file written before a field was added reads with defaults.
 #[test]
 fn a_field_keeps_its_data_and_an_older_object_reads_with_defaults() {
-    let p = PvArrayParams { name: "PV1".into(), support: PvSupport::Ballast, back_to_back: true, rows: 4, removed: vec![(1, 1)],
+    let p = PvArrayParams {
+        name: "PV1".into(),
+        support: PvSupport::Ballast,
+        back_to_back: true,
+        rows: 4,
+        removed: vec![(1, 1)],
         strings: vec![PvString { name: "1.1".into(), modules: vec![(0, 0), (0, 1)], inverter: "OND1".into(), mppt: 2 }],
         ..PvArrayParams::default()
     };
@@ -136,4 +151,42 @@ fn drawing_a_field_gives_an_outline_per_module_and_the_object_is_found_again() {
     let h = d.add_pv_array(&crate::Space::Model, crate::Common::default(), Vec2::new(100.0, 100.0), p.clone()).unwrap();
     let e = d.entity(h).unwrap();
     assert_eq!(pv_array_of(e), Some(p));
+}
+
+fn ring(pts: &[(f64, f64)]) -> Vec<Vec2> {
+    pts.iter().map(|(x, y)| Vec2::new(*x, *y)).collect()
+}
+
+/// The setback is not where the grid starts from: what fits exactly is laid, and nothing where the setbacks meet.
+#[test]
+fn a_fill_starts_at_the_setback_and_stops_when_nothing_is_left() {
+    let p = PvArrayParams { tilt_deg: 0.0, ..PvArrayParams::default() };
+    let (w, l) = p.module_sides_mm();
+    let roof = ring(&[(0.0, 0.0), (w + 1000.0, 0.0), (w + 1000.0, l + 1000.0), (0.0, l + 1000.0)]);
+    assert_eq!(p.fill(&roof, &[], 500.0, 0.0).unwrap().1.modules().len(), 1);
+    assert!(p.fill(&roof, &[], 510.0, 0.0).is_none());
+    assert!(p.fill(&ring(&[(0.0, 0.0), (5000.0, 0.0), (5000.0, 5000.0), (0.0, 5000.0)]), &[], 6000.0, 0.0).is_none());
+}
+
+/// A notch narrower than a module, between its corners, keeps it off.
+#[test]
+fn no_module_goes_over_a_notch_of_the_outline() {
+    let p = PvArrayParams { tilt_deg: 0.0, ..PvArrayParams::default() };
+    let notched = ring(&[(0.0, 0.0), (500.0, 0.0), (500.0, 400.0), (600.0, 400.0), (600.0, 0.0), (6000.0, 0.0), (6000.0, 2000.0), (0.0, 2000.0)]);
+    let (origin, f) = p.fill(&notched, &[], 0.0, 0.0).unwrap();
+    for m in f.modules() {
+        let (a, b) = (m.corners[0] + origin, m.corners[2] + origin);
+        assert!(a.x.min(b.x) > 599.0 || a.x.max(b.x) < 501.0 || a.y.min(b.y) > 399.0, "{m:?}");
+    }
+}
+
+/// Racks back to back: every row that fits is laid.
+#[test]
+fn a_fill_lays_every_pair_of_rows_that_fits() {
+    let p = PvArrayParams { support: PvSupport::Ballast, back_to_back: true, tilt_deg: 10.0, row_gap_mm: Some(500.0), ..PvArrayParams::default() };
+    let deep = 4.0 * p.module_sides_mm().1 * 10f64.to_radians().cos() + 500.0;
+    for (more, rows) in [(1.0, 4), (-1.0, 3)] {
+        let roof = ring(&[(0.0, 0.0), (5000.0, 0.0), (5000.0, deep + more), (0.0, deep + more)]);
+        assert_eq!(p.fill(&roof, &[], 0.0, 0.0).unwrap().1.rows, rows);
+    }
 }

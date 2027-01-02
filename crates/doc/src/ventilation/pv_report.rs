@@ -93,6 +93,9 @@ impl crate::Drawing {
         for e in self.model.iter() {
             if let Some(p) = pv_array_of(e) {
                 let c = p.count();
+                t.kwc += c.kwc;
+                t.module_m2 += c.module_m2;
+                t.weight_kg += c.weight_kg;
                 let k = p.units.mm_per_unit;
                 let rails: Vec<f64> = p.rail_lines().iter().map(|r| r.a.dist(r.b) * k / 1000.0).collect();
                 let rails_m: f64 = rails.iter().sum();
@@ -175,10 +178,8 @@ impl crate::Drawing {
             m.power = m.power.map(round2);
         }
         t.rails_m = round2(t.rails_m);
-        t.kwc = round2(t.fields.iter().map(|f| f.kwc).sum());
-        t.module_m2 = round2(t.fields.iter().map(|f| f.module_m2).sum());
-        t.weight_kg = round2(t.fields.iter().map(|f| f.weight_kg).sum());
         t.yearly_kwh = yield_kwh_per_kwc.map(|y| (t.kwc * y).round());
+        (t.kwc, t.module_m2, t.weight_kg) = (round2(t.kwc), round2(t.module_m2), round2(t.weight_kg));
         t
     }
 }

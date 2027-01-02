@@ -2,8 +2,8 @@
 //! as fit, PVEDIT changes the ones already drawn.
 
 use cadcraft_doc::{
-    Handle, HvacUnits, PV_MODULES, PvArrayParams, PvCells, PvCheck, PvCheckOptions, PvFrame, PvGlass, PvModule, PvString, PvSupport, device_of,
-    pv_array_of, pv_model, roof_of, roof_plane_at, roof_plane_index,
+    Handle, HvacUnits, PV_MODULES, PvArrayParams, PvCells, PvCheck, PvCheckOptions, PvFrame, PvGlass, PvModule, PvString, PvSupport, RoofPan,
+    device_of, pv_array_of, pv_model, roof_of, roof_pan_at,
 };
 use cadcraft_geom::{Vec2, point_in_polygon};
 use serde_json::{Value, json};
@@ -175,10 +175,13 @@ fn module_param(cmd: &str, p: &Value) -> Result<Option<PvModule>> {
             .ok_or_else(|| bad(cmd, format!("`module` is one of {}", PV_MODULES.iter().map(|m| m.id).collect::<Vec<_>>().join(", ")))),
         Some(v @ Value::Object(_)) => {
             let mut m: PvModule = serde_json::from_value(v.clone()).map_err(|e| bad(cmd, format!("`module`: {e}")))?;
-            if m.id.is_empty() || pv_model(&m.id).is_none() {
+            // One that is not as in the catalogue is no longer that one.
+            let known = pv_model(&m.id).map(|c| c.to_module());
+            let same = known.as_ref().is_some_and(|k| PvModule { name: k.name.clone(), ..m.clone() } == *k);
+            if !same {
                 m.id = "custom".into();
             }
-            if m.name.trim().is_empty() {
+            if m.name.trim().is_empty() || !same && known.is_some_and(|k| k.name == m.name) {
                 m.name = "Custom module".into();
             }
             Ok(Some(m))
@@ -235,7 +238,13 @@ fn apply(cmd: &str, p: &Value, r: &mut PvArrayParams) -> Result<()> {
     r.rails = whole(cmd, p, "rails")?.unwrap_or(r.rails);
     r.ballast_kg = number(cmd, p, "ballast")?.unwrap_or(r.ballast_kg);
     r.latitude_deg = number(cmd, p, "latitude")?.unwrap_or(r.latitude_deg);
-    r.micro_modules = whole(cmd, p, "microModules")?.unwrap_or(r.micro_modules);
+    if let Some(n) = whole(cmd, p, "microModules")? {
+        r.micro_modules = n;
+        if n > 0 {
+            // Its modules plug into their micro-inverters: they are in strings no more.
+            r.strings.clear();
+        }
+    }
     r.micro_power_w = number(cmd, p, "microPower")?.unwrap_or(r.micro_power_w);
     r.frame = parse_word(
         cmd,
@@ -265,30 +274,21 @@ fn apply(cmd: &str, p: &Value, r: &mut PvArrayParams) -> Result<()> {
     r.validate().map_err(doc_err)
 }
 
-/// A roof of the space whose edge holds `at`, with the point in its block's coordinates.
-fn roof_under(s: &Session, at: Vec2) -> Option<(Handle, cadcraft_doc::RoofParams, Vec2)> {
+/// A roof of the space whose edge holds `at`, and its pan there.
+fn roof_under(s: &Session, at: Vec2) -> Option<(Handle, RoofPan)> {
     let d = s.doc().ok()?;
     let store = d.space(&s.space())?;
     store.iter().find_map(|e| {
-        let (r, ins) = (
-            roof_of(e)?,
-            match &e.kind {
-                cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
-                _ => return None,
-            },
-        );
-        let local = at - ins;
-        point_in_polygon(&r.eaves_outline(), local).then_some((e.handle, r, local))
+        let r = roof_of(e)?;
+        point_in_polygon(&r.eaves_outline(), d.block_point(e.handle, at)?).then_some((e.handle, roof_pan_at(e, at, None)?))
     })
 }
 
-/// Takes the slope, the way and the height of the roof pan under `at`.
-fn lay_on_roof(r: &mut PvArrayParams, roof: &cadcraft_doc::RoofParams, local: Vec2) {
-    if let Some((tilt, facing, height)) = roof_plane_at(roof, local) {
-        r.support = PvSupport::OnRoof;
-        r.clearance_mm = PvSupport::OnRoof.default_clearance_mm();
-        (r.tilt_deg, r.facing_deg, r.elevation_mm) = (tilt, facing, height);
-    }
+/// Takes the slope, the way and the height of a roof pan.
+fn lay_on_roof(r: &mut PvArrayParams, pan: &RoofPan) {
+    r.support = PvSupport::OnRoof;
+    r.clearance_mm = PvSupport::OnRoof.default_clearance_mm();
+    (r.tilt_deg, r.facing_deg, r.elevation_mm) = (pan.tilt_deg, pan.facing_deg, pan.height_mm);
 }
 
 fn report(h: Handle, r: &PvArrayParams) -> Value {
@@ -310,8 +310,8 @@ fn run_pvadd(s: &mut Session, p: &Value) -> Result<Value> {
     // Flat unless a pitched roof is under the point.
     r.support = PvSupport::Ballast;
     (r.clearance_mm, r.tilt_deg) = (PvSupport::Ballast.default_clearance_mm(), PvSupport::Ballast.default_tilt_deg());
-    if let Some((_, roof, local)) = roof_under(s, at) {
-        lay_on_roof(&mut r, &roof, local);
+    if let Some((_, pan)) = roof_under(s, at) {
+        lay_on_roof(&mut r, &pan);
     }
     apply(CMD, p, &mut r)?;
     let h = add(s, at, r.clone())?;
@@ -319,32 +319,28 @@ fn run_pvadd(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// The outline to fill, in drawing coordinates, and the roof pan under the point when there is one.
-/// A roof pan: the roof, the point on it (block coordinates) and where the roof's block starts in the drawing.
-type Pan = (cadcraft_doc::RoofParams, Vec2, Vec2);
+type Pan = (Handle, RoofPan);
+
+/// The outline of roof `h` in the drawing, however it was turned or scaled.
+fn roof_outline(s: &Session, h: Handle) -> Result<Vec<Vec2>> {
+    let d = s.doc()?;
+    let r = d.entity(h).ok_or_else(|| other("Cannot find that object.")).and_then(|e| roof_of(e).ok_or_else(|| other("`roof` is not a roof.")))?;
+    Ok(r.outline.iter().filter_map(|q| d.world_point(h, *q)).collect())
+}
 
 fn outline_to_fill(s: &Session, p: &Value) -> Result<(Vec<Vec2>, Option<Pan>)> {
     const CMD: &str = "pvfill";
     let click = p.get("at").and_then(point_value);
     if let Some(h) = super::curves::handle_param(p, "roof") {
-        let e = s.doc()?.entity(h).ok_or_else(|| other("Cannot find that object."))?;
-        let (r, ins) = (
-            roof_of(e).ok_or_else(|| other("`roof` is not a roof."))?,
-            match &e.kind {
-                cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
-                _ => Vec2::ZERO,
-            },
-        );
-        let outline = r.outline.iter().map(|q| *q + ins).collect();
-        let pan = click.map(|c| (r, c - ins, ins));
-        return Ok((outline, pan));
+        let pan = click.and_then(|c| roof_pan_at(s.doc().ok()?.entity(h)?, c, None)).map(|pan| (h, pan));
+        return Ok((roof_outline(s, h)?, pan));
     }
     if let Some(h) = super::curves::handle_param(p, "handle") {
         return Ok((super::hvac::polyline_outline(s.doc()?, h)?, None));
     }
     if let Some(q) = p.get("inside").and_then(point_value) {
-        if let Some((_, r, local)) = roof_under(s, q) {
-            let ins = q - local;
-            return Ok((r.outline.iter().map(|v| *v + ins).collect(), Some((r, local, ins))));
+        if let Some((h, pan)) = roof_under(s, q) {
+            return Ok((roof_outline(s, h)?, Some((h, pan))));
         }
         return Ok((super::slab::room_outline_at(s, q)?, None));
     }
@@ -377,8 +373,8 @@ fn run_pvfill(s: &mut Session, p: &Value) -> Result<Value> {
     site_defaults(s, &mut r)?;
     r.support = PvSupport::Ballast;
     (r.clearance_mm, r.tilt_deg) = (PvSupport::Ballast.default_clearance_mm(), PvSupport::Ballast.default_tilt_deg());
-    if let Some((roof, local, _)) = &pan {
-        lay_on_roof(&mut r, roof, *local);
+    if let Some((_, pan)) = &pan {
+        lay_on_roof(&mut r, pan);
     }
     // Rows and columns are worked out: they are not asked for here, and a field filled by hand is edited by PVEDIT.
     let given = (p.get("rows").is_some(), p.get("columns").is_some(), p.get("removed").is_some());
@@ -387,12 +383,12 @@ fn run_pvfill(s: &mut Session, p: &Value) -> Result<Value> {
     }
     apply(CMD, p, &mut r)?;
     let (origin, mut field) = r.fill(&outline, &obstacles, setback, margin).ok_or_else(|| other("No module fits in that outline."))?;
-    if let Some((roof, local, base)) = &pan {
+    if let Some((roof, pan)) = &pan {
+        let roof = s.doc()?.entity(*roof).ok_or_else(|| other("Cannot find that object."))?;
         // Only the pan that was asked for: a module with a corner on another plane is left out.
-        let want = roof_plane_index(roof, *local);
         let mut removed = field.removed.clone();
         for m in field.modules() {
-            if m.corners.iter().any(|c| roof_plane_index(roof, *c + origin - *base) != want) {
+            if m.corners.iter().any(|c| roof_pan_at(roof, *c + origin, None).is_none_or(|q| q.plane != pan.plane)) {
                 removed.push((m.row, m.column));
             }
         }
@@ -400,8 +396,11 @@ fn run_pvfill(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(other("Too many modules left out on this outline: fill a smaller one."));
         }
         field.removed = removed;
-        if let Some((_, _, height)) = roof_plane_at(roof, origin - *base) {
-            field.elevation_mm = height;
+        // The pan carried on to the first corner of the field, unless a height was asked for.
+        if p.get("elevation").is_none_or(Value::is_null)
+            && let Some(at) = roof_pan_at(roof, origin, Some(pan.plane))
+        {
+            field.elevation_mm = at.height_mm;
         }
     }
     if field.modules().is_empty() {
@@ -527,6 +526,9 @@ fn run_pvstring(s: &mut Session, p: &Value) -> Result<Value> {
     reject_unknown_params(CMD, p, &["handle", "modules", "points", "size", "string", "remove", "clear", "inverter", "mppt", "name"])?;
     let h = super::curves::handle_param(p, "handle").ok_or_else(|| bad(CMD, "`handle` (a photovoltaic field) is required"))?;
     let (mut f, ins, rot) = field_at(s, h)?;
+    if f.micro_modules > 0 && ["modules", "points", "size"].iter().any(|k| p.get(*k).is_some_and(|v| !v.is_null())) {
+        return Err(other("The field is on micro-inverters: its modules go in no string."));
+    }
     let invs = inverters(s)?;
     let inverter = match str_param(p, "inverter") {
         Some(t) => {
@@ -569,6 +571,9 @@ fn run_pvstring(s: &mut Session, p: &Value) -> Result<Value> {
         let free = f.unstrung_modules();
         if free.is_empty() {
             return Err(other("Every module of the field is already in a string."));
+        }
+        if f.strings.len() + free.len().div_ceil(size as usize) > cadcraft_doc::MAX_PV_STRINGS {
+            return Err(other(format!("A field has at most {} strings: put more modules in each.", cadcraft_doc::MAX_PV_STRINGS)));
         }
         // ponytail: the first input with the fewest strings is not looked for; new strings go round the inputs from the first.
         let mut made: Vec<PvString> = Vec::new();

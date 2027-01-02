@@ -34,7 +34,12 @@ fn a_field_added_on_a_roof_takes_the_slope_and_the_way_of_the_pan() {
 #[test]
 fn a_field_with_no_roof_under_it_is_ballasted_and_takes_what_is_asked() {
     let mut s = session();
-    let r = s.execute("pvadd", &json!({ "at": [0, 0], "module": "g580", "portrait": false, "rows": 3, "columns": 2, "tilt": 12, "azimuth": 180, "ballast": 40 })).unwrap();
+    let r = s
+        .execute(
+            "pvadd",
+            &json!({ "at": [0, 0], "module": "g580", "portrait": false, "rows": 3, "columns": 2, "tilt": 12, "azimuth": 180, "ballast": 40 }),
+        )
+        .unwrap();
     let f = field(&s, r["handle"].as_str().unwrap());
     assert_eq!((f.support, f.module.id.as_str(), f.portrait, f.tilt_deg), (cadcraft_doc::PvSupport::Ballast, "g580", false, 12.0));
     // South on a plan with north up.
@@ -82,11 +87,13 @@ fn an_edit_changes_the_field_and_a_bad_value_changes_nothing() {
 #[test]
 fn strings_go_to_the_inputs_of_the_inverter_and_a_too_long_one_is_signalled() {
     let mut s = session();
-    s.execute("elecdeviceadd", &json!({ "at": [-3000, 0], "kind": "stringInverter", "name": "OND1", "power": 8000, "pvMaxV": 600, "pvInputs": 2 })).unwrap();
+    s.execute("elecdeviceadd", &json!({ "at": [-3000, 0], "kind": "stringInverter", "name": "OND1", "power": 8000, "pvMaxV": 600, "pvInputs": 2 }))
+        .unwrap();
     let r = s.execute("pvadd", &json!({ "at": [0, 0], "rows": 2, "columns": 10, "support": "onroof" })).unwrap();
     let h = r["handle"].as_str().unwrap().to_string();
     let v = s.execute("pvstring", &json!({ "handle": h, "size": 10 })).unwrap();
-    let marks: Vec<(String, u64)> = v["strings"].as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap().into(), x["mppt"].as_u64().unwrap())).collect();
+    let marks: Vec<(String, u64)> =
+        v["strings"].as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap().into(), x["mppt"].as_u64().unwrap())).collect();
     assert_eq!(marks, vec![("1.1".into(), 1), ("2.1".into(), 2)]);
     let f = field(&s, &h);
     assert!(f.modules().iter().all(|m| m.string.is_some()));
@@ -144,4 +151,64 @@ fn the_quantities_count_the_micro_inverters_and_estimate_the_production() {
     let inv = c["inverters"].as_array().unwrap();
     assert!(inv.iter().any(|i| i["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("coldest is above"))), "{c}");
     assert!(s.execute("pvedit", &json!({ "handle": h, "microModules": 9 })).is_err());
+}
+
+/// On a roof that was turned the field is on the roof where it is drawn, down its slope, at its height.
+#[test]
+fn a_field_goes_on_a_roof_that_was_turned() {
+    let mut s = session();
+    let roof = json!({ "points": [[0, 0], [10000, 0], [10000, 6000], [0, 6000]], "kind": "gable", "pitch": 25, "angle": 0 });
+    let r = s.execute("roofadd", &roof).unwrap();
+    let h = r["handle"].as_str().unwrap().to_string();
+    let straight = s.execute("pvfill", &json!({ "inside": [5000, 1500] })).unwrap();
+    let was = field(&s, straight["handle"].as_str().unwrap());
+    s.execute("rotate", &json!({ "handles": [h], "base": [0, 0], "angle": 90 })).unwrap();
+    // It now goes from x -6000 to 0 and from y 0 to 10000; its low side was along y 0 and is along x 0.
+    let turned = s.execute("pvfill", &json!({ "inside": [-1500, 5000] })).unwrap();
+    assert_eq!(turned["modules"], straight["modules"]);
+    let f = field(&s, turned["handle"].as_str().unwrap());
+    assert!((f.facing_deg - (was.facing_deg + 90.0).rem_euclid(360.0)).abs() < 1e-6 && (f.tilt_deg - 25.0).abs() < 1e-6, "{}", f.facing_deg);
+    assert!((f.elevation_mm - was.elevation_mm).abs() < 1e-6);
+    let e = s.doc().unwrap().entity(Handle::parse_hex(turned["handle"].as_str().unwrap()).unwrap()).unwrap();
+    let cadcraft_doc::EntityKind::Insert(i) = &e.kind else { panic!() };
+    for m in f.modules() {
+        for c in m.corners.map(|c| c + i.insert.xy()) {
+            assert!(c.x < 0.0 && c.x > -6000.0 && c.y > 0.0 && c.y < 10000.0, "{c:?}");
+        }
+    }
+    // Where the roof was, there is none.
+    let off = s.execute("pvadd", &json!({ "at": [5000, 1500], "rows": 1, "columns": 1 })).unwrap();
+    assert!(field(&s, off["handle"].as_str().unwrap()).support != cadcraft_doc::PvSupport::OnRoof);
+    let high = s.execute("pvfill", &json!({ "inside": [-1500, 5000], "elevation": 10 })).unwrap();
+    assert_eq!(field(&s, high["handle"].as_str().unwrap()).elevation_mm, 10000.0);
+}
+
+/// A field is on micro-inverters or in strings, and a module that is changed is no longer that of the catalogue.
+#[test]
+fn micro_inverters_take_the_strings_away_and_a_changed_module_is_custom() {
+    let mut s = session();
+    let r = s.execute("pvadd", &json!({ "at": [0, 0], "rows": 20, "columns": 40 })).unwrap();
+    let h = r["handle"].as_str().unwrap().to_string();
+    assert!(s.execute("pvstring", &json!({ "handle": h, "size": 1 })).is_err());
+    s.execute("pvstring", &json!({ "handle": h, "size": 10 })).unwrap();
+    s.execute("pvedit", &json!({ "handle": h, "microModules": 2 })).unwrap();
+    assert!(field(&s, &h).strings.is_empty());
+    assert!(s.execute("pvstring", &json!({ "handle": h, "size": 10 })).is_err());
+    let id = field(&s, &h).module.id;
+    s.execute("pvedit", &json!({ "handle": h, "module": { "powerWc": 435 } })).unwrap();
+    let m = field(&s, &h).module;
+    assert!(m.id == "custom" && m.id != id && !m.name.contains("430"), "{m:?}");
+    s.execute("pvedit", &json!({ "handle": h, "module": id })).unwrap();
+    assert_eq!(field(&s, &h).module.id, id);
+}
+
+/// The whole is added up before it is rounded.
+#[test]
+fn the_power_of_many_small_fields_is_not_rounded_field_by_field() {
+    let mut s = session();
+    for k in 0..20 {
+        s.execute("pvadd", &json!({ "at": [0, 5000 * k], "rows": 1, "columns": 1, "module": { "powerWc": 435 } })).unwrap();
+    }
+    let t = s.execute("pvtakeoff", &json!({ "yield": 1000 })).unwrap();
+    assert!((t["kwc"].as_f64().unwrap() - 8.7).abs() < 1e-9 && t["yearlyKwh"].as_f64() == Some(8700.0), "{t}");
 }

@@ -987,3 +987,11 @@ Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenan
   - Châssis : un groupe se pose sur son toit, et non sur celui du dessus ; la pente d'un toit agrandi est juste ; une unité déjà au-dessus du toit garde son altitude quand aucune hauteur n'est choisie.
   - Ascenseur : sans niveau courant, il part du niveau le plus bas ; sa porte ne dépasse plus la cabine.
   - **Le métré change** : chaque garde-corps avec son vrai remplissage et sa vraie hauteur, les échelles qui existent vraiment avec leur hauteur, la surface d'un plancher en pente.
+
+- **Photovoltaïque, clôtures, portails et pergolas contrôlés par le relecteur automatique** (19 remarques, vérifiées dans le code, avec des essais).
+  - Remplissage d'un toit : la grille part du retrait demandé et non du bord (**plus de modules peuvent tenir**) ; aucun module ne passe au-dessus d'un décrochement, ni là où les retraits se rejoignent ; toutes les rangées dos à dos qui tiennent sont posées ; l'altitude demandée est gardée. Un toit tourné, agrandi ou en miroir est rempli là où il est dessiné, avec sa vraie pente.
+  - Chaînes et micro-onduleurs : un champ est soit en chaînes, soit sur micro-onduleurs (passer aux micro-onduleurs retire ses chaînes). Un découpage de plus de 500 chaînes est refusé tout de suite.
+  - Vérification : un câble dont un tronçon n'a pas de section est signalé au lieu de donner une chute de tension ; les rangées dos à dos sont reconnues par leur vraie orientation ; le dernier micro-onduleur est jugé sur les modules qu'il porte.
+  - Un module du catalogue dont on change une valeur devient un module personnalisé.
+  - Clôtures : le remplissage s'arrête à la face d'un pilier large, et aucun poteau ne reste dedans ; en pente, il garde sa hauteur au-dessus du sol sur toute la longueur.
+  - **Le métré change** : lames, lisses et fils comptés le long de la pente ; un pilier partagé par deux portails compté une fois ; puissance et production totales additionnées avant d'être arrondies.

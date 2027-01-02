@@ -90,25 +90,26 @@ impl crate::Drawing {
         let fields: Vec<PvArrayParams> = self.model.iter().filter_map(|e| pv_array_of(e)).collect();
         let devices: Vec<DeviceParams> = self.model.iter().filter_map(|e| device_of(e)).collect();
         let inverter = |tag: &str| devices.iter().find(|d| d.pv_input().is_some() && d.name.trim().eq_ignore_ascii_case(tag.trim()));
-        // The solar cables by circuit: length and smallest section.
+        // The solar cables by circuit: length and smallest section, none when one of them has none.
         let mut cables: BTreeMap<String, (f64, Option<f64>)> = BTreeMap::new();
         for c in self.model.iter().filter_map(|e| cable_of(e)).filter(|c| c.usage == CableUsage::Solar && !c.circuit.trim().is_empty()) {
-            let e = cables.entry(c.circuit.trim().to_lowercase()).or_insert((0.0, None));
+            let e = cables.entry(c.circuit.trim().to_lowercase()).or_insert((0.0, c.section_mm2));
             e.0 += c.length_m();
-            e.1 = match (e.1, c.section_mm2) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            e.1 = e.1.zip(c.section_mm2).map(|(a, b)| a.min(b));
         }
         let mut out = PvCheck::default();
         // For each input, the strings on it and the way their modules face.
         let mut inputs: BTreeMap<(String, u32), Vec<(usize, f64, f64)>> = BTreeMap::new();
-        for f in &fields {
+        // The modules of a field on micro-inverters are in no string, whatever it still names.
+        for f in fields.iter().filter(|f| f.micro_modules == 0) {
             let m = &f.module;
             let present: std::collections::HashSet<(u32, u32)> = f.modules().iter().map(|p| (p.row, p.column)).collect();
             let at = |t: f64, pct: f64| 1.0 + pct / 100.0 * (t - 25.0);
             for st in &f.strings {
                 let n = st.modules.iter().filter(|x| present.contains(x)).count() as u32;
+                // Racks back to back face both ways: the string is where its modules are.
+                let faces = |back: bool| st.modules.iter().any(|x| present.contains(x) && f.faces_back(x.0) == back);
+                let (front, back) = (faces(false), faces(true));
                 let nf = f64::from(n);
                 let mut r = PvStringReport {
                     field: f.name.clone(),
@@ -126,6 +127,9 @@ impl crate::Drawing {
                 };
                 if (n as usize) < st.modules.len() {
                     add(&mut r.problems, "Some of its modules are no longer in the field.");
+                }
+                if front && back {
+                    add(&mut r.problems, "Its modules do not all face the same way.");
                 }
                 if let Some(&(len, section)) = cables.get(&r.circuit.to_lowercase()) {
                     // Two conductors, out and back: the drop of a single-phase circuit at a power factor of 1.
@@ -154,7 +158,11 @@ impl crate::Drawing {
                         for p in string_problems(&r, &i) {
                             add(&mut r.problems, p);
                         }
-                        inputs.entry((st.inverter.trim().to_lowercase(), st.mppt)).or_default().push((out.strings.len(), f.tilt_deg, f.azimuth_deg()));
+                        inputs.entry((st.inverter.trim().to_lowercase(), st.mppt)).or_default().push((
+                            out.strings.len(),
+                            f.tilt_deg,
+                            f.azimuth_deg() + if back && !front { 180.0 } else { 0.0 },
+                        ));
                     }
                 }
                 out.strings.push(r);
@@ -213,16 +221,24 @@ impl crate::Drawing {
                 if m.isc_a * at(o.t_cell_max_c, m.isc_pct_k) > i.isc_max_a {
                     problems.push("A module gives more current than the input takes.");
                 }
-                let wc = f64::from(f.micro_modules) * m.power_wc;
-                let ratio = (f.micro_power_w > 0.0).then(|| wc / f.micro_power_w);
-                match ratio {
-                    None => problems.push("The inverter has no power."),
-                    Some(x) if x < PV_RATIO_RANGE.0 => problems.push("The modules are small for the inverter."),
-                    Some(x) if x > PV_RATIO_RANGE.1 => problems.push("The modules are large for the inverter."),
-                    _ => {}
+                // Those that are full, then the last one when it has fewer modules.
+                let n = f.modules().len() as u32;
+                for (count, on_each) in [(n / f.micro_modules, f.micro_modules), (1, n % f.micro_modules)] {
+                    if count == 0 || on_each == 0 {
+                        continue;
+                    }
+                    let mut problems = std::mem::take(&mut problems);
+                    let wc = f64::from(on_each) * m.power_wc;
+                    let ratio = (f.micro_power_w > 0.0).then(|| wc / f.micro_power_w);
+                    match ratio {
+                        None => problems.push("The inverter has no power."),
+                        Some(x) if x < PV_RATIO_RANGE.0 => problems.push("The modules are small for the inverter."),
+                        Some(x) if x > PV_RATIO_RANGE.1 => problems.push("The modules are large for the inverter."),
+                        _ => {}
+                    }
+                    let tag = format!("{} ×{count}", f.name.trim());
+                    out.inverters.push(PvInverterReport { tag, power_w: f.micro_power_w, wc, ratio, problems });
                 }
-                let tag = format!("{} ×{}", f.name.trim(), f.micro_count());
-                out.inverters.push(PvInverterReport { tag, power_w: f.micro_power_w, wc, ratio, problems });
             }
         }
         out

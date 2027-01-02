@@ -81,3 +81,57 @@ fn a_string_without_inverter_or_with_a_wrong_input_is_signalled() {
     assert!(c.strings[0].problems.contains(&"It goes to no inverter."));
     assert!(c.strings[1].problems.contains(&"Its input is not one of the inverter's."));
 }
+
+#[test]
+fn a_cable_with_a_part_of_no_section_gives_no_drop() {
+    let mut d = drawing(20, &[10]);
+    for (k, section) in [Some(4.0), None, Some(6.0)].into_iter().enumerate() {
+        let mut c = CableParams::new("OND1-1.1", CableUsage::Solar, HvacUnits::of(&d));
+        c.section_mm2 = section;
+        let y = 5000.0 * k as f64;
+        d.add_cable(&Space::Model, Common::default(), c, Vec2::new(0.0, y), Vec2::new(5000.0, y)).unwrap();
+    }
+    let c = d.pv_check(&PvCheckOptions::default());
+    assert!(c.strings[0].problems.contains(&"Its cable has no section.") && c.strings[0].drop_pct.is_none(), "{:?}", c.strings[0]);
+}
+
+#[test]
+fn strings_of_racks_back_to_back_are_known_by_the_way_they_face() {
+    let check = |strings: [Vec<(u32, u32)>; 2]| {
+        let mut d = drawing(1, &[]);
+        let strings = strings.into_iter().enumerate();
+        let strings = strings.map(|(i, modules)| PvString { name: format!("1.{i}"), modules, inverter: "OND1".into(), mppt: 1 }).collect();
+        let f = PvArrayParams {
+            rows: 2,
+            columns: 20,
+            support: crate::ventilation::PvSupport::Ballast,
+            back_to_back: true,
+            tilt_deg: 15.0,
+            strings,
+            ..PvArrayParams::default()
+        };
+        d.add_pv_array(&Space::Model, Common::default(), Vec2::new(0.0, 9000.0), f).unwrap();
+        d.pv_check(&PvCheckOptions::default()).strings
+    };
+    let row = |r: u32, from: u32| (from..from + 10).map(|c| (r, c)).collect::<Vec<_>>();
+    let (ways, mixed) = ("The strings of its input face different ways.", "Its modules do not all face the same way.");
+    assert!(check([row(0, 0), row(1, 0)]).iter().all(|s| s.problems.contains(&ways) && !s.problems.contains(&mixed)));
+    assert!(check([row(0, 0), row(0, 10)]).iter().all(|s| !s.problems.contains(&ways)));
+    let both = (0..5).map(|c| (0, c)).chain((0..5).map(|c| (1, c))).collect();
+    assert!(check([both, row(0, 10)])[0].problems.contains(&mixed));
+}
+
+#[test]
+fn the_last_micro_inverter_is_judged_on_the_modules_it_has() {
+    let of = |columns: u32| {
+        let mut d = Drawing::new_metric();
+        let f = PvArrayParams { rows: 1, columns, micro_modules: 4, micro_power_w: 1500.0, ..PvArrayParams::default() };
+        d.add_pv_array(&Space::Model, Common::default(), Vec2::ZERO, f).unwrap();
+        d.pv_check(&PvCheckOptions::default()).inverters
+    };
+    let small = "The modules are small for the inverter.";
+    assert!(of(1).len() == 1 && of(1)[0].problems.contains(&small));
+    let nine = of(9);
+    assert!(nine.len() == 2 && !nine[0].problems.contains(&small) && nine[1].problems.contains(&small), "{nine:?}");
+    assert_eq!(of(8).len(), 1);
+}
