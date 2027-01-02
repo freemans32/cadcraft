@@ -31,7 +31,10 @@ pub struct ConcreteSection {
 impl ConcreteSection {
     /// The designation, as it is kept and written: "BA 300x500" or "BA Ø400".
     pub fn designation(&self) -> String {
-        if self.round { format!("BA \u{d8}{}", self.width_mm.round()) } else { format!("BA {}x{}", self.width_mm.round(), self.height_mm.round()) }
+        // Under 100 they are read as centimetres, so they are written so.
+        let (w, h) = (self.width_mm.round(), self.height_mm.round());
+        let k = if w.max(h) < 100.0 { 10.0 } else { 1.0 };
+        if self.round { format!("BA \u{d8}{}", w / k) } else { format!("BA {}x{}", w / k, h / k) }
     }
 
     /// The area of the section, m².
@@ -621,6 +624,7 @@ struct Placed {
     p: StructParams,
     at: Vec2,
     rotation: f64,
+    storey: u64,
 }
 
 impl Placed {
@@ -643,6 +647,10 @@ fn run_inside_column(col: &Placed, from_mm: Vec2, dir: Vec2) -> f64 {
     let (p, d) = (local(rel), local(dir));
     if p.x.abs() > hx + TOUCH_MM || p.y.abs() > hy + TOUCH_MM {
         return 0.0;
+    }
+    if col.p.concrete().is_some_and(|c| c.round) {
+        let (along, inside) = (p.dot(d), hx * hx - p.dot(p));
+        return if inside < 0.0 { 0.0 } else { ((along * along + inside).sqrt() - along).max(0.0) };
     }
     // The ray leaves the rectangle at the nearest of its far sides in the direction of travel.
     let exit = |p: f64, d: f64, h: f64| if d.abs() < 1e-12 { f64::INFINITY } else { ((if d > 0.0 { h } else { -h }) - p) / d };
@@ -737,11 +745,12 @@ impl crate::Drawing {
     }
 
     /// The point of the structure nearest to `p` within `tol` drawing units: the centre of a column, an end of a beam, or a corner of the
-    /// walls ([`Self::wall_corner_near`]). Where a column or a beam is placed so that it lands on what is already there.
-    pub fn structure_point_near(&self, space: &crate::Space, p: Vec2, tol: f64) -> Option<Vec2> {
+    /// walls ([`Self::wall_corner_near`]), but for what stands on another storey than data `on`. Where a column or a beam is placed so that it lands on what is already there.
+    pub fn structure_point_near(&self, space: &crate::Space, p: Vec2, tol: f64, on: &[RawTag]) -> Option<Vec2> {
         if !p.is_finite() || !tol.is_finite() || tol <= 0.0 {
             return None;
         }
+        let storey = crate::storey_key(on);
         let mut best: Option<Vec2> = None;
         let mut consider = |c: Vec2| {
             if c.is_finite() && c.dist(p) <= tol && best.is_none_or(|b| c.dist(p) < b.dist(p)) {
@@ -752,11 +761,13 @@ impl crate::Drawing {
             if n >= MAX_JOINED * 4 {
                 break;
             }
-            let (Some(o), EntityKind::Insert(i)) = (struct_of(e), &e.kind) else { continue };
+            if crate::storeys_apart(crate::storey_key(&e.common.xdata), storey) {
+                continue;
+            }
+            let (Some(_), EntityKind::Insert(i)) = (struct_of(e), &e.kind) else { continue };
             consider(i.insert.xy());
-            if o.kind == StructKind::Beam {
-                let d = Vec2::new(i.rotation.cos(), i.rotation.sin());
-                consider(i.insert.xy() + d * o.length);
+            if let Some((_, _, end)) = self.beam_ends(e.handle) {
+                consider(end);
             }
         }
         // A corner of the walls wins over nothing, never over a column or a beam end that is closer.
@@ -834,11 +845,12 @@ impl crate::Drawing {
         }
         p.length = len;
         (p.trim_start_mm, p.trim_end_mm) = (0.0, 0.0);
+        p.validate()?;
         self.modify_entity(h, |e| {
             if let EntityKind::Insert(ins) = &mut e.kind {
                 ins.insert = v3(a);
                 ins.rotation = (b - a).angle();
-                ins.scale.x = 1.0;
+                (ins.scale.x, ins.scale.y) = (1.0, ins.scale.y.signum());
             }
         })?;
         self.regenerate_struct(h, &p)?;
@@ -863,6 +875,15 @@ impl crate::Drawing {
     /// beams that changed. Returns how many were redrawn. Run after drawing or moving structural objects; it leaves alone what it cannot
     /// read.
     pub fn cleanup_structure(&mut self, space: &crate::Space) -> Result<usize> {
+        // A beam made longer or turned over as a block is a beam of that length.
+        let stretched = |e: &crate::Entity| matches!(&e.kind, EntityKind::Insert(i) if (i.scale.x - 1.0).abs() > 1e-9) && struct_of(e).is_some();
+        let stretched: Vec<crate::Handle> =
+            self.space(space).map_or_else(Vec::new, |s| s.iter().filter(|e| stretched(e)).map(|e| e.handle).collect());
+        for h in stretched {
+            if let Some((_, a, b)) = self.beam_ends(h) {
+                self.set_beam_axis(h, a, b)?;
+            }
+        }
         let mut placed: Vec<Placed> = Vec::new();
         if let Some(store) = self.space(space) {
             for e in store.iter() {
@@ -870,12 +891,25 @@ impl crate::Drawing {
                     if placed.len() >= MAX_JOINED {
                         break;
                     }
-                    placed.push(Placed { handle: e.handle, p, at: i.insert.xy(), rotation: i.rotation });
+                    placed.push(Placed { handle: e.handle, p, at: i.insert.xy(), rotation: i.rotation, storey: crate::storey_key(&e.common.xdata) });
                 }
             }
         }
         let columns: Vec<&Placed> = placed.iter().filter(|o| o.p.kind == StructKind::Column).collect();
         let beams: Vec<&Placed> = placed.iter().filter(|o| o.p.kind == StructKind::Beam).collect();
+        // Two beams that only meet by their ends make a corner: neither is cut, and their lengths add up to what is there. Where a third one carries on
+        // from the end of `other`, it is as if `other` went through.
+        let corner = |other: &Placed, at: Vec2| {
+            let slack = other.p.units.to_units(TOUCH_MM);
+            let leaves = |o: &Placed| {
+                let (a, b) = o.ends();
+                if a.dist(at) <= slack { Some((b - a).normalized()) } else { (b.dist(at) <= slack).then(|| (a - b).normalized()) }
+            };
+            leaves(other).is_some_and(|way| {
+                let goes_on = |o: &&Placed| o.handle != other.handle && !crate::storeys_apart(o.storey, other.storey);
+                !beams.iter().filter(|o| goes_on(o)).any(|o| leaves(o).is_some_and(|w| w.dot(way) < -0.98))
+            })
+        };
         let mut changes: Vec<(crate::Handle, StructParams)> = Vec::new();
         for beam in &beams {
             let m = beam.p.units.mm_per_unit;
@@ -887,11 +921,12 @@ impl crate::Drawing {
             let dir = (b - a) * m / len_mm;
             let end_trim = |from: Vec2, toward: Vec2| -> f64 {
                 let mut best = 0.0f64;
-                for col in &columns {
+                let here = |o: &&&Placed| !crate::storeys_apart(o.storey, beam.storey);
+                for col in columns.iter().filter(here) {
                     best = best.max(run_inside_column(col, from * m, toward));
                 }
-                for other in &beams {
-                    if other.handle != beam.handle {
+                for other in beams.iter().filter(here) {
+                    if other.handle != beam.handle && !corner(other, from) {
                         best = best.max(run_inside_beam(other, from * m, toward));
                     }
                 }
@@ -1039,8 +1074,9 @@ fn slab_label(kind: &str) -> &'static str {
 
 impl StructTakeoff {
     /// The columns, then the beams, then the slabs, as the lines of a table: type, section or kind, count, length (m), mass (kg), area (m²), volume (m³).
-    pub fn rows(&self, say: super::Words) -> Vec<[String; 7]> {
-        let num = |v: f64| format!("{}", round2(v));
+    /// With `comma` the decimals of the figures are written with a comma; the names stay as they are.
+    pub fn rows(&self, comma: bool, say: super::Words) -> Vec<[String; 7]> {
+        let num = |v: f64| if comma { round2(v).to_string().replace('.', ",") } else { round2(v).to_string() };
         let mut rows = Vec::new();
         for (what, list) in [("Column", &self.columns), ("Beam", &self.beams)] {
             for q in list {
@@ -1107,8 +1143,8 @@ impl StructTakeoff {
                 say("Pergola"),
                 format!("{} {:.0}x{:.0} mm, {}: {}, {}: {}", g.name, g.width_mm, g.depth_mm, say("Posts"), g.posts, say("Blades"), g.blades),
                 "1".into(),
-                String::new(),
                 num(g.beam_m + g.blade_m),
+                String::new(),
                 num(g.area_m2),
                 String::new(),
             ]);
@@ -1164,10 +1200,9 @@ impl StructTakeoff {
 
     /// The table as a text file's lines, `;` between the columns; with `comma` the decimals are written with a comma.
     pub fn csv(&self, comma: bool, say: super::Words) -> String {
-        let fix = |t: String| if comma { t.replace('.', ",") } else { t };
         let mut out = super::xlsx::said_heads("Type;Section;Count;Length (m);Mass (kg);Area (m²);Volume (m³)", say) + "\r\n";
-        for r in self.rows(say) {
-            out.push_str(&r.iter().map(|c| fix(c.clone())).collect::<Vec<_>>().join(";"));
+        for r in self.rows(comma, say) {
+            out.push_str(&r.iter().map(|c| super::xlsx::csv_cell(c)).collect::<Vec<_>>().join(";"));
             out.push_str("\r\n");
         }
         out
@@ -1207,7 +1242,15 @@ impl StructTakeoff {
         }
         let mut rows = vec![head(&["Kind", "Style", "Count", "Area (m²)", "Volume (m³)", "Openings", "Openings area (m²)"])];
         rows.extend(self.slabs.iter().map(|q| {
-            vec![C::word(slab_label(&q.kind)), C::word(q.style.clone()), C::Num(q.count as f64), num(q.area_m2), num(q.volume_m3), C::Num(q.holes as f64), num(q.holes_area_m2)]
+            vec![
+                C::word(slab_label(&q.kind)),
+                C::word(q.style.clone()),
+                C::Num(q.count as f64),
+                num(q.area_m2),
+                num(q.volume_m3),
+                C::Num(q.holes as f64),
+                num(q.holes_area_m2),
+            ]
         }));
         wb.sheet("Slabs", rows)?;
         if !self.slab_layers.is_empty() {
@@ -1311,7 +1354,10 @@ impl crate::Drawing {
         let mut t = StructTakeoff::default();
         let Some(store) = self.space(space) else { return t };
         for e in store.iter() {
-            if let Some(o) = struct_of(e) {
+            if let Some(mut o) = struct_of(e) {
+                if let (StructKind::Beam, EntityKind::Insert(i)) = (o.kind, &e.kind) {
+                    o.length *= i.scale.x.abs();
+                }
                 let (list, metres) = match o.kind {
                     StructKind::Column => (&mut t.columns, o.height_mm / 1000.0),
                     StructKind::Beam => (&mut t.beams, o.true_length_mm() / 1000.0),
@@ -1394,7 +1440,12 @@ impl crate::Drawing {
                     let volume = area * c.thickness / 1000.0;
                     match t.slab_layers.iter_mut().find(|q| q.layer == c.name && q.thickness_mm == c.thickness) {
                         Some(q) => (q.area_m2, q.volume_m3) = (q.area_m2 + area, q.volume_m3 + volume),
-                        None => t.slab_layers.push(SlabLayerQuantity { layer: c.name.clone(), thickness_mm: c.thickness, area_m2: area, volume_m3: volume }),
+                        None => t.slab_layers.push(SlabLayerQuantity {
+                            layer: c.name.clone(),
+                            thickness_mm: c.thickness,
+                            area_m2: area,
+                            volume_m3: volume,
+                        }),
                     }
                 }
                 match t.slabs.iter_mut().find(|q| q.kind == kind && q.style == style) {
@@ -1405,9 +1456,15 @@ impl crate::Drawing {
                         q.holes += p.holes.len();
                         q.holes_area_m2 += holes;
                     }
-                    None => {
-                        t.slabs.push(SlabQuantity { kind, style, count: 1, area_m2: area, volume_m3: volume, holes: p.holes.len(), holes_area_m2: holes })
-                    }
+                    None => t.slabs.push(SlabQuantity {
+                        kind,
+                        style,
+                        count: 1,
+                        area_m2: area,
+                        volume_m3: volume,
+                        holes: p.holes.len(),
+                        holes_area_m2: holes,
+                    }),
                 }
             }
         }

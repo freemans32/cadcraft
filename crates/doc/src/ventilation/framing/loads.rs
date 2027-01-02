@@ -143,8 +143,11 @@ impl Wind {
         let share = |a: &Cpe, b: &Cpe, part: f64| part * cpe(a, z.slope, area) + (1.0 - part) * cpe(b, z.slope, area);
         let (u, v) = ((z.edge0 / 10.0 / wide).min(1.0), (z.edge90 / 10.0 / long).min(1.0));
         let along = if z.shed { &SHED_ALONG } else { &ALONG };
-        let far = if z.shed { share(&SHED_BACK[1], &SHED_BACK[2], u) } else { share(&PULL[4], &PULL[3], u) };
-        let pull = share(&PULL[1], &PULL[2], u).min(far).min(share(&along[0], &along[2], v)).min(share(&along[1], &along[2], v)) - z.inside.0;
+        // Across the ridge, a quarter of the gust from the gable is the corner.
+        let c = (z.edge0 / 4.0 / long).min(1.0);
+        let corner = |t: &[Cpe]| u * share(&t[0], &t[1], c) + (1.0 - u) * cpe(&t[2], z.slope, area);
+        let far = if z.shed { corner(&SHED_BACK) } else { share(&PULL[4], &PULL[3], u) };
+        let pull = corner(&PULL).min(far).min(share(&along[0], &along[2], v)).min(share(&along[1], &along[2], v)) - z.inside.0;
         let push = share(&PRESS[1], &PRESS[2], u).max(0.0) - z.inside.1;
         (pull * self.peak, push * self.peak)
     }
@@ -169,7 +172,10 @@ impl FrameParams {
         let (edge0, edge90) = (long.min(2.0 * high), span.min(2.0 * high));
         let (f0, f90) = ((edge0 / 10.0 / half).min(1.0), ((edge90 / 10.0 - gap / 2.0) / gap).clamp(0.0, 1.0));
         let mean = |a: &Cpe, b: &Cpe, part: f64| part * cpe(a, slope, 10.0) + (1.0 - part) * cpe(b, slope, 10.0);
-        let (near_pull, near_push) = (mean(&PULL[1], &PULL[2], f0), mean(&PRESS[1], &PRESS[2], f0));
+        // The share of the corner on the truss next to the gable, as for the wind along the ridge.
+        let c0 = ((edge0 / 4.0 - gap / 2.0) / gap).clamp(0.0, 1.0);
+        let corner = |t: &[Cpe]| f0 * mean(&t[0], &t[1], c0) + (1.0 - f0) * cpe(&t[2], slope, 10.0);
+        let (near_pull, near_push) = (corner(&PULL), mean(&PRESS[1], &PRESS[2], f0));
         let (far_pull, far_push) = (mean(&PULL[4], &PULL[3], f0), mean(&PRESS[4], &PRESS[3], f0));
         let along = if shed { &SHED_ALONG } else { &ALONG };
         let gable = mean(&along[1], &along[2], f90);
@@ -189,7 +195,7 @@ impl FrameParams {
         if shed {
             put(FACE, near_pull, 0.0, inside.0);
             put(FACE, near_push, 0.0, inside.1);
-            put("wind from behind", mean(&SHED_BACK[1], &SHED_BACK[2], f0), 0.0, inside.0);
+            put("wind from behind", corner(&SHED_BACK), 0.0, inside.0);
         } else {
             put(FACE, near_pull, far_pull, inside.0);
             put(FACE, near_push, far_push, inside.1);

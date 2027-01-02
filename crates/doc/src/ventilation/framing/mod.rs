@@ -521,7 +521,7 @@ impl FrameParams {
         }
         if self.trusses_at_mm.len() > MAX_TRUSSES
             || !self.trusses_at_mm.iter().all(|v| ok(*v, 0.0, self.length_mm))
-            || self.length_mm / self.spacing_mm > MAX_TRUSSES as f64
+            || (self.trusses_at_mm.is_empty() && self.length_mm / self.spacing_mm > MAX_TRUSSES as f64)
         {
             return Err(invalid(format!("A frame has at most {MAX_TRUSSES} trusses, each placed along the ridge.")));
         }
@@ -541,7 +541,8 @@ impl FrameParams {
                 "The insulation is 1 m at most, what is hung 500 kg/m², the strength used 0.3 to 1, and the fire 0, 15 or 30 minutes.",
             ));
         }
-        let fits = |(k, v): (&String, &String)| FramePart::parse(k).zip(Section::parse(v)).is_some_and(|(part, s)| self.takes(part, &s));
+        let fits =
+            |(k, v): (&String, &String)| FramePart::parse(k).zip(Section::parse(v)).is_some_and(|(part, s)| part.id() == k && self.takes(part, &s));
         if self.sections.len() > FramePart::ALL.len() || !self.sections.iter().all(fits) {
             return Err(invalid(
                 "A section of timber is written like 75x225, 20 to 2000 mm; one of steel like IPE 200, or 80x80x4 for a tube, and D20 for a brace.",

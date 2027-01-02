@@ -210,9 +210,10 @@ fn tile_param(cmd: &str, p: &Value) -> Result<Option<(f64, f64)>> {
     }
 }
 
-pub(super) fn next_name(s: &Session, prefix: &str, count: impl Fn(&cadcraft_doc::Entity) -> bool) -> Result<String> {
-    let n = s.doc()?.model.iter().filter(|e| count(e)).count() + 1;
-    Ok(format!("{prefix}{n}"))
+pub(super) fn next_name(s: &Session, prefix: &str, name: impl Fn(&cadcraft_doc::Entity) -> Option<String>) -> Result<String> {
+    let number = |e: &cadcraft_doc::Entity| name(e)?.strip_prefix(prefix)?.parse::<u32>().ok();
+    let last = s.doc()?.model.iter().filter_map(|e| number(e)).max().unwrap_or(0);
+    Ok(format!("{prefix}{}", last.saturating_add(1)))
 }
 
 /// An object drawn side by side: it is in the drawing from its first side on, and each point makes it longer.
@@ -302,7 +303,7 @@ fn run_ceilingadd(s: &mut Session, p: &Value) -> Result<Value> {
     last.ceiling_mm = number(CMD, p, "elevation")?.map_or(last.ceiling_mm, |m| m * 1000.0);
     let name = match str_param(p, "name") {
         Some(n) => n.to_string(),
-        None => next_name(s, "FP", |e| ceiling_of(e).is_some())?,
+        None => next_name(s, "FP", |e| ceiling_of(e).map(|p| p.name))?,
     };
     let mut c = CeilingParams::new(&name, outline, HvacUnits::of(s.doc()?));
     (c.tile_x_mm, c.tile_y_mm, c.elevation_mm) = (last.tile_mm.0, last.tile_mm.1, last.ceiling_mm);
@@ -322,7 +323,7 @@ fn run_ceilingadd(s: &mut Session, p: &Value) -> Result<Value> {
 fn soffit(s: &Session, name: Option<&str>, outline: Vec<Vec2>, finish: cadcraft_doc::SoffitFinish) -> Result<CeilingParams> {
     let name = match name {
         Some(n) => n.to_string(),
-        None => next_name(s, "SF", |e| ceiling_of(e).is_some_and(|c| c.lining.is_some()))?,
+        None => next_name(s, "SF", |e| ceiling_of(e).filter(|c| c.lining.is_some()).map(|c| c.name))?,
     };
     let along = outline.first().zip(outline.get(1)).map_or(0.0, |(a, b)| (*b - *a).angle().to_degrees());
     let mut c = CeilingParams::new(&name, outline, HvacUnits::of(s.doc()?));
@@ -420,7 +421,7 @@ fn run_stairadd(s: &mut Session, p: &Value) -> Result<Value> {
     last.width_mm = number(CMD, p, "width")?.unwrap_or(last.width_mm);
     let name = match str_param(p, "name") {
         Some(n) => n.to_string(),
-        None => next_name(s, "E", |e| stair_of(e).is_some())?,
+        None => next_name(s, "E", |e| stair_of(e).map(|p| p.name))?,
     };
     let mut st = stair_from(s, &last, &name)?;
     st.up = flag(CMD, p, "up")?.unwrap_or(true);
@@ -629,7 +630,7 @@ impl CeilingAddM {
         let mut c = if self.soffit {
             soffit(s, None, outline, self.last.soffit.clone())?
         } else {
-            let name = next_name(s, "FP", |e| ceiling_of(e).is_some())?;
+            let name = next_name(s, "FP", |e| ceiling_of(e).map(|p| p.name))?;
             let mut c = CeilingParams::new(&name, outline, HvacUnits::of(s.doc()?));
             (c.tile_x_mm, c.tile_y_mm) = self.last.tile_mm;
             c.build = self.last.ceiling.clone();
@@ -955,7 +956,7 @@ impl Interactive for StairAddM {
                     s.echo("Specify a point away from the first riser.");
                     return Ok(Step::Continue);
                 }
-                let name = next_name(s, "E", |e| stair_of(e).is_some())?;
+                let name = next_name(s, "E", |e| stair_of(e).map(|p| p.name))?;
                 let st = stair_from(s, &self.last, &name)?;
                 let (risers, riser, comfortable) = (st.risers(), st.riser_mm(), st.comfortable());
                 match add_stair(s, st, start, (p - start).angle()) {

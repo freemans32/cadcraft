@@ -305,7 +305,7 @@ fn add(s: &mut Session, at: Vec2, r: PvArrayParams) -> Result<Handle> {
 fn run_pvadd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "pvadd";
     let at = p.get("at").and_then(point_value).ok_or_else(|| bad(CMD, "`at` ([x, y]) is required"))?;
-    let mut r = PvArrayParams::new(&next_name(s, "PV", |e| pv_array_of(e).is_some())?, HvacUnits::of(s.doc()?));
+    let mut r = PvArrayParams::new(&next_name(s, "PV", |e| pv_array_of(e).map(|p| p.name))?, HvacUnits::of(s.doc()?));
     site_defaults(s, &mut r)?;
     // Flat unless a pitched roof is under the point.
     r.support = PvSupport::Ballast;
@@ -373,7 +373,7 @@ fn run_pvfill(s: &mut Session, p: &Value) -> Result<Value> {
     if !(0.0..=20_000.0).contains(&setback) || !(0.0..=20_000.0).contains(&margin) {
         return Err(bad(CMD, "`setback` and `margin` are 0 to 20000 mm"));
     }
-    let mut r = PvArrayParams::new(&next_name(s, "PV", |e| pv_array_of(e).is_some())?, HvacUnits::of(s.doc()?));
+    let mut r = PvArrayParams::new(&next_name(s, "PV", |e| pv_array_of(e).map(|p| p.name))?, HvacUnits::of(s.doc()?));
     site_defaults(s, &mut r)?;
     r.support = PvSupport::Ballast;
     (r.clearance_mm, r.tilt_deg) = (PvSupport::Ballast.default_clearance_mm(), PvSupport::Ballast.default_tilt_deg());

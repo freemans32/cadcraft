@@ -1,7 +1,7 @@
 //! A roof in plan: a shed, a gable or a hip roof over an outline, with its ridge, its hips, the arrows of the falls, and the quantities (plan area, true area,
 //! ridge height). Like the other plan objects it is a block reference to an anonymous block, its data travelling as extended data of its own application.
 
-use cadcraft_geom::{Vec2, shoelace};
+use cadcraft_geom::{Vec2, point_in_polygon, shoelace};
 use serde::{Deserialize, Serialize};
 
 use super::design::MAX_DESIGN_VERTICES;
@@ -351,11 +351,15 @@ impl RoofParams {
     /// Gives side `edge` its own slope or overhang, or takes it back with `None`. The sides one slope starts from have the same.
     pub fn set_side(&mut self, edge: usize, change: impl Fn(&mut OwnSide)) {
         let mut own = self.own_side(edge).copied().unwrap_or(OwnSide { edge, ..OwnSide::default() });
-        let before = own.pitch_deg;
+        let way = self.way_in(edge);
+        let same: Vec<usize> = (0..self.outline.len()).filter(|e| self.way_in(*e).dot(way) > 0.99).collect();
+        // The slope may be written on another of its sides.
+        let (mine, shared) = (own.pitch_deg, self.own_sides.iter().filter(|s| same.contains(&s.edge)).find_map(|s| s.pitch_deg));
+        own.pitch_deg = shared;
         change(&mut own);
-        if own.pitch_deg != before {
-            let way = self.way_in(edge);
-            let same: Vec<usize> = (0..self.outline.len()).filter(|e| self.way_in(*e).dot(way) > 0.99).collect();
+        if own.pitch_deg == shared {
+            own.pitch_deg = mine;
+        } else {
             self.own_sides.iter_mut().filter(|s| same.contains(&s.edge)).for_each(|s| s.pitch_deg = None);
         }
         self.own_sides.retain(|s| s.edge != edge && (s.pitch_deg.is_some() || s.overhang_mm.is_some()));
@@ -382,22 +386,56 @@ impl RoofParams {
         shares.iter().zip(self.height_terms()).map(|(s, t)| s.iter().map(|p| (*p * k).to3(t.0.dot(*p) + t.1)).collect()).collect()
     }
 
-    /// The ridge and the hips: the two slopes each is between, and its ends.
+    /// The ridge and the hips: the two slopes each is between, and its ends. One that goes over a notch of the outline is in several pieces.
     fn creases(&self, outline: &[Vec2]) -> Vec<(usize, usize, Vec2, Vec2)> {
         let terms = self.height_terms();
-        let height = |k: usize, p: Vec2| terms[k].0.dot(p) + terms[k].1;
+        let near = 1e-9 * outline.iter().map(|p| p.len()).fold(1.0, f64::max);
         let mut out = Vec::new();
-        for (k, share) in self.shares(outline).iter().enumerate() {
-            for (a, b) in share.iter().zip(share.iter().cycle().skip(1)).filter(|(a, b)| !a.near(**b, 1e-9)) {
-                let with = (k + 1..terms.len()).find(|j| [*a, *b].iter().all(|p| (height(k, *p) - height(*j, *p)).abs() < 1e-3));
-                out.extend(with.map(|j| (k, j, *a, *b)));
+        for (k, (g, c)) in terms.iter().enumerate() {
+            for (j, (h, d)) in terms.iter().enumerate().skip(k + 1) {
+                // Both slopes are at the same height along this line: `from` is a point of it.
+                let (across, off) = (*g - *h, c - d);
+                let square = across.dot(across);
+                if square < 1e-18 {
+                    continue;
+                }
+                let (from, way) = (across * (-off / square), across.normalized().perp());
+                // Where no other slope is lower, then where it goes in and out of the outline.
+                let (mut lo, mut hi) = (f64::MIN, f64::MAX);
+                for (o, e) in terms.iter().enumerate().filter(|(i, _)| *i != k && *i != j).map(|(_, t)| t) {
+                    let (rise, over) = ((*o - *g).dot(way), (*o - *g).dot(from) + e - c);
+                    if rise.abs() > 1e-9 {
+                        let at = -over / rise;
+                        if rise > 0.0 { lo = lo.max(at) } else { hi = hi.min(at) }
+                    } else if over < 0.0 {
+                        hi = f64::MIN;
+                    }
+                }
+                let mut steps: Vec<f64> = vec![lo, hi];
+                for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+                    let side = *b - *a;
+                    let turn = way.cross(side);
+                    if turn.abs() > 1e-12 {
+                        let (u, t) = ((*a - from).cross(way) / turn, (*a - from).cross(side) / turn);
+                        if (-1e-9..=1.0 + 1e-9).contains(&u) && t > lo && t < hi {
+                            steps.push(t);
+                        }
+                    }
+                }
+                steps.retain(|t| t.abs() < 1e13);
+                steps.sort_by(f64::total_cmp);
+                for w in steps.windows(2).filter(|w| w[1] - w[0] > near && w[0] >= lo && w[1] <= hi) {
+                    if point_in_polygon(outline, from + way * ((w[0] + w[1]) / 2.0)) {
+                        out.push((k, j, from + way * w[0], from + way * w[1]));
+                    }
+                }
             }
         }
         out
     }
 
-    /// The areas and the heights of a roof whose sides are not all the same.
-    fn uneven_count(&self) -> RoofCount {
+    /// Its areas and its heights. The roof covers the edge of its eaves; the rise is measured over the walls, where the planes start.
+    pub fn count(&self) -> RoofCount {
         let (k, terms, eaves) = (self.units.mm_per_unit, self.height_terms(), self.eaves_outline());
         let area_m2 = self.shares(&eaves).iter().zip(&terms).map(|(s, t)| self.units.area_m2(shoelace(s).abs()) * (t.0.len() / k).hypot(1.0)).sum();
         let over_walls = self.shares(&self.outline);
@@ -430,42 +468,6 @@ impl RoofParams {
             (u_min, u_max, v_min, v_max) = (u_min.min(pu), u_max.max(pu), v_min.min(pv), v_max.max(pv));
         }
         Frame { u, v, u_min, u_max, v_min, v_max }
-    }
-
-    /// Where the line `v = at` crosses the outline: its first and last points along the ridge's direction.
-    fn crossing(outline: &[Vec2], f: &Frame, at: f64) -> Option<(f64, f64)> {
-        let (mut lo, mut hi) = (f64::MAX, f64::MIN);
-        for (i, a) in outline.iter().enumerate() {
-            let b = outline[(i + 1) % outline.len()];
-            let (av, bv) = (a.dot(f.v), b.dot(f.v));
-            if (av - at) * (bv - at) <= 0.0 && (bv - av).abs() > 1e-12 {
-                let u = a.dot(f.u) + (at - av) / (bv - av) * (b.dot(f.u) - a.dot(f.u));
-                (lo, hi) = (lo.min(u), hi.max(u));
-            }
-        }
-        (lo <= hi).then_some((lo, hi))
-    }
-
-    pub fn count(&self) -> RoofCount {
-        if !self.own_sides.is_empty() {
-            return self.uneven_count();
-        }
-        let k = self.units.mm_per_unit;
-        // The roof covers the edge of its eaves; the rise is measured from the walls' outline, where the planes start, and the ridge of a gable runs to the
-        // edge of the roof at each end.
-        let eaves = self.eaves_outline();
-        let plan_m2 = shoelace(&eaves).abs() * k * k / 1.0e6;
-        let (f, fe) = (self.frame(), self.frame_of(&eaves));
-        let tan = self.pitch_deg.to_radians().tan();
-        let (uspan, vspan) = ((f.u_max - f.u_min) * k / 1000.0, (f.v_max - f.v_min) * k / 1000.0);
-        let (rise_m, ridge_m) = match self.kind {
-            RoofKind::Shed => (vspan * tan, 0.0),
-            RoofKind::Gable => {
-                (vspan / 2.0 * tan, Self::crossing(&eaves, &fe, (fe.v_min + fe.v_max) / 2.0).map_or(0.0, |(lo, hi)| (hi - lo) * k / 1000.0))
-            }
-            RoofKind::Hip => (uspan.min(vspan) / 2.0 * tan, (uspan - vspan).max(0.0)),
-        };
-        RoofCount { plan_m2, area_m2: plan_m2 / self.pitch_deg.to_radians().cos(), rise_m, ridge_m }
     }
 
     /// The height of the roof's surface, mm, as the least of these affine functions of a point of the block (drawing units): `terms()[k] = (g, c)` is
@@ -518,9 +520,9 @@ impl RoofParams {
             pieces.push(seg(tip, tip - dir * (size * 0.3) - side * (size * 0.18)));
         };
         let arrow = |pieces: &mut Vec<HvacPiece>, at: Vec2, dir: Vec2| arrow_of(pieces, at, dir, size);
+        pieces.extend(self.creases(&eaves).iter().map(|c| seg(c.2, c.3)));
         match self.kind {
-            _ if !self.own_sides.is_empty() => {
-                pieces.extend(self.creases(&eaves).iter().map(|c| seg(c.2, c.3)));
+            _ if !self.own_sides.is_empty() || self.kind == RoofKind::Hip => {
                 for (share, t) in self.shares(&eaves).iter().zip(self.height_terms()).filter(|(s, _)| s.len() > 2) {
                     let middle = share.iter().fold(Vec2::ZERO, |m, p| m + *p) / share.len() as f64;
                     let down = -t.0.normalized();
@@ -530,22 +532,7 @@ impl RoofParams {
                 }
             }
             RoofKind::Shed => arrow(&mut pieces, f.at(um, vm + size / 2.0), -f.v),
-            RoofKind::Gable => {
-                if let Some((lo, hi)) = Self::crossing(&eaves, &f, vm) {
-                    pieces.push(seg(f.at(lo, vm), f.at(hi, vm)));
-                }
-                arrow(&mut pieces, f.at(um, vm - size * 0.4), -f.v);
-                arrow(&mut pieces, f.at(um, vm + size * 0.4), f.v);
-            }
-            RoofKind::Hip => {
-                let h = ((f.u_max - f.u_min).min(f.v_max - f.v_min)) / 2.0;
-                let (r0, r1) = (f.u_min + h, (f.u_max - h).max(f.u_min + h));
-                pieces.push(seg(f.at(r0, vm), f.at(r1, vm)));
-                for (cu, ru) in [(f.u_min, r0), (f.u_max, r1)] {
-                    for cv in [f.v_min, f.v_max] {
-                        pieces.push(seg(f.at(cu, cv), f.at(ru, vm)));
-                    }
-                }
+            RoofKind::Gable | RoofKind::Hip => {
                 arrow(&mut pieces, f.at(um, vm - size * 0.4), -f.v);
                 arrow(&mut pieces, f.at(um, vm + size * 0.4), f.v);
             }
@@ -672,18 +659,58 @@ mod tests {
             r.kind = kind;
             let pieces = r.generate().unwrap();
             let lines = pieces.iter().filter(|p| matches!(p.kind, EntityKind::Line(_))).count();
-            // Shed: 3 (an arrow). Gable: ridge + 2 arrows. Hip: ridge + 4 hips + 2 arrows.
+            // Shed: 3 (an arrow). Gable: ridge + 2 arrows. Hip: ridge + 4 hips + an arrow for each of its 4 slopes.
             assert_eq!(
                 lines,
                 match kind {
                     RoofKind::Shed => 3,
                     RoofKind::Gable => 7,
-                    RoofKind::Hip => 11,
+                    RoofKind::Hip => 17,
                 },
                 "{kind:?}"
             );
             assert_eq!(RoofParams::from_xdata(&r.to_xdata().unwrap()), Some(r));
         }
+    }
+
+    #[test]
+    fn a_ridge_stays_over_the_outline_whatever_its_shape() {
+        let roof = |pts: &[(f64, f64)], kind: RoofKind, angle: f64| {
+            let o = pts.iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+            RoofParams { kind, angle_deg: angle, show_label: false, ..RoofParams::new("T1", o, HvacUnits::default()) }
+        };
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        // A U, its notch up then down: the ridge stops on each side of the notch.
+        let u =
+            [(0.0, 0.0), (10000.0, 0.0), (10000.0, 8000.0), (7000.0, 8000.0), (7000.0, 2000.0), (3000.0, 2000.0), (3000.0, 8000.0), (0.0, 8000.0)];
+        for turned in [false, true] {
+            let o: Vec<_> = u.iter().map(|&(x, y)| if turned { (10000.0 - x, 8000.0 - y) } else { (x, y) }).collect();
+            let r = roof(&o, RoofKind::Gable, 0.0);
+            assert!(close(r.count().ridge_m, 6.0), "{:?}", r.count());
+            let level =
+                |p: &HvacPiece| matches!(&p.kind, EntityKind::Line(l) if close(l.a.y, 4000.0) && close(l.b.y, 4000.0) && !close(l.a.x, l.b.x));
+            assert_eq!(r.generate().unwrap().iter().filter(|p| level(p)).count(), 2);
+        }
+        // Four slopes over a house whose first side is the short one: the ridge goes along the long one.
+        let n = roof(&[(0.0, 0.0), (6000.0, 0.0), (6000.0, 10000.0), (0.0, 10000.0)], RoofKind::Hip, 0.0).count();
+        assert!(close(n.ridge_m, 4.0), "{n:?}");
+        // Nothing of the ridge nor of the hips leaves a triangle.
+        let t = [(0.0, 0.0), (10000.0, 0.0), (0.0, 6000.0)];
+        let r = roof(&t, RoofKind::Hip, 0.0);
+        assert!(close(r.count().ridge_m, 2.0), "{:?}", r.count());
+        let inside = |q: Vec2| q.x / 10000.0 + q.y / 6000.0 < 1.0 + 1e-6;
+        assert!(r.creases(&r.outline).iter().all(|c| inside(c.2) && inside(c.3)));
+    }
+
+    #[test]
+    fn a_slope_taken_back_from_any_of_its_sides_is_taken_back() {
+        let l = [(0.0, 0.0), (8000.0, 0.0), (8000.0, 4000.0), (4000.0, 4000.0), (4000.0, 8000.0), (0.0, 8000.0)];
+        let mut r = RoofParams::new("T1", l.iter().map(|&(x, y)| Vec2::new(x, y)).collect(), HvacUnits::default());
+        r.set_side(2, |s| s.pitch_deg = Some(45.0));
+        r.set_side(4, |s| s.overhang_mm = Some(300.0));
+        assert_eq!((r.pitch_of(2), r.pitch_of(4)), (Some(45.0), Some(45.0)), "an overhang leaves the slope alone");
+        r.set_side(4, |s| s.pitch_deg = None);
+        assert_eq!((r.pitch_of(2), r.overhang_of(4)), (Some(30.0), 300.0));
     }
 
     #[test]

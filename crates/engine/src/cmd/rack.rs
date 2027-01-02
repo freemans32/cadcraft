@@ -100,7 +100,7 @@ fn add(s: &mut Session, mut r: RackParams, at: Vec2, rotation: f64) -> Result<(H
 }
 
 fn fresh(s: &Session) -> Result<RackParams> {
-    Ok(RackParams::new(&next_name(s, "SR", |e| rack_of(e).is_some())?, HvacUnits::of(s.doc()?)))
+    Ok(RackParams::new(&next_name(s, "SR", |e| rack_of(e).map(|p| p.name))?, HvacUnits::of(s.doc()?)))
 }
 
 /// The row from `at` to `to`: its direction, with as many supports as the spacing asks, evenly set out.
@@ -228,7 +228,7 @@ impl RackAddM {
 
     fn finish(&mut self, s: &mut Session, at: Vec2, to: Option<Vec2>) -> Result<Step> {
         let Some((mut r, rotation)) = self.row(s, at, to) else { return Ok(Step::Cancel) };
-        r.name = next_name(s, "SR", |e| rack_of(e).is_some())?;
+        r.name = next_name(s, "SR", |e| rack_of(e).map(|p| p.name))?;
         match add(s, r, at, rotation) {
             Ok((_, r, unknown)) => {
                 let used = r.used();

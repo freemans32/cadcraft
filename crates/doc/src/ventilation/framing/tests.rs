@@ -297,3 +297,63 @@ fn a_rafter_wider_than_the_roof_is_long_is_laid_in_its_middle() {
     p.sections.insert(FramePart::Rafter.id().into(), "1500x1500".into());
     assert!(p.pieces().iter().filter(|q| q.part == FramePart::Rafter).all(|q| (0.0..=1000.0).contains(&q.a.x)));
 }
+
+#[test]
+fn an_exceptional_snow_and_a_wind_that_leads_reach_the_walls_and_the_joints() {
+    // A light covering on a slope the wind hardly presses, where the exceptional snow is more than twice the other one: the joints take it too.
+    let light = FrameParams {
+        cover: FrameCover::Steel,
+        snow_zone: SnowZone::C1,
+        pitch_deg: 15.0,
+        insulation_mm: 0.0,
+        ceiling: false,
+        ..frame(FrameModel::TrussedW)
+    };
+    let heavy = FrameParams { snow_zone: SnowZone::C2, ..light.clone() };
+    let (a, b) = (light.study().unwrap(), heavy.study().unwrap());
+    assert!(b.force(FramePart::Principal).press > a.force(FramePart::Principal).press);
+    assert!(b.bearing.down_safe > a.bearing.down_safe);
+    // No snow stays on 60°: what is left to press is the wind, with its own factor.
+    let steep = FrameParams { pitch_deg: 60.0, ..frame(FrameModel::Portal) };
+    let st = steep.study().unwrap();
+    assert_eq!(st.snow.roof, 0.0);
+    let windy = FrameParams { wind_region: WindRegion::Four, ..steep }.study().unwrap();
+    let (more, press) = (windy.bearing.down_safe - st.bearing.down_safe, windy.bearing.down - st.bearing.down);
+    assert!(more > 2.0 * press, "1.5 against 0.6: {more} {press}");
+}
+
+#[test]
+fn the_posts_of_a_steel_truss_carry_themselves_and_a_flat_tube_takes_a_thicker_weld() {
+    let feet = |p: &FrameParams| {
+        let st = p.study().unwrap();
+        st.joints.iter().find(|j| j.name == "Foot of a post, downwards").unwrap().force_kn - st.bearing.down_safe
+    };
+    let mut p = frame(FrameModel::SteelTruss);
+    p.choose_sections().unwrap();
+    assert!(feet(&p) > 0.0);
+    p.elevation_mm *= 2.0;
+    let twice = feet(&p);
+    p.elevation_mm /= 2.0;
+    assert!((twice / feet(&p) - 2.0).abs() < 1e-6);
+}
+
+#[test]
+fn close_places_on_a_slope_are_two_nodes_or_one_and_a_section_is_kept_by_its_own_key() {
+    // A room whose collar lands 28 mm from a purlin.
+    let p = FrameParams { span_mm: 20_000.0, pitch_deg: 45.0, purlins: 4, loft_height_mm: 5980.0, ..frame(FrameModel::Collar) };
+    assert!(p.study().is_ok());
+    let mut odd = frame(FrameModel::Traditional);
+    odd.sections.insert("Principal".into(), "75x225".into());
+    assert!(odd.validate().is_err(), "it would not be read");
+    // Places given one by one do not depend on the spacing nobody reads.
+    let at = (1..50).map(|k| f64::from(k) * 4000.0).collect();
+    assert!(FrameParams { length_mm: 200_000.0, spacing_mm: 300.0, trusses_at_mm: at, ..frame(FrameModel::Traditional) }.validate().is_ok());
+}
+
+#[test]
+fn a_purlin_at_the_corner_of_a_flat_single_slope_is_pulled_harder() {
+    let p = FrameParams { pitch_deg: 5.0, ..frame(FrameModel::Mono) };
+    let w = p.wind(9.0, 0.8, 4.0);
+    // The longer the piece, the less of it is in the corner.
+    assert!(w.on_piece(10.0, 1.5, 4.0).0 < w.on_piece(10.0, 1.5, 40.0).0);
+}

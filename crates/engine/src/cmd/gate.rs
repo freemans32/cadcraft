@@ -158,7 +158,7 @@ fn run_gateadd(s: &mut Session, p: &Value) -> Result<Value> {
     spec.width_mm = a.dist(*b) * units.mm_per_unit;
     let name = match str_param(p, "name") {
         Some(n) => n.to_string(),
-        None => next_name(s, "P", |e| gate_of(e).is_some())?,
+        None => next_name(s, "P", |e| gate_of(e).map(|p| p.name))?,
     };
     let mut g = GateParams::new(&name, spec, units);
     g.elevation_mm = number(CMD, p, "elevation")?.map_or(0.0, |m| m * 1000.0);
@@ -372,7 +372,7 @@ impl GateAddM {
                 }
             }
             _ => {
-                let name = next_name(s, "P", |e| gate_of(e).is_some())?;
+                let name = next_name(s, "P", |e| gate_of(e).map(|p| p.name))?;
                 let Some((g, at, rotation)) = self.placed(s, &name, p) else { return Ok(Step::Continue) };
                 match add_alone(s, &g, at, rotation) {
                     Ok(_) => {

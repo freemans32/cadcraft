@@ -71,13 +71,13 @@ pub(super) fn eaves_over_walls(s: &Session, outline: &[Vec2]) -> Option<f64> {
     let mut best: Option<f64> = None;
     // With a level current, only its walls count: the storey below is not the one the roof stands on.
     let current = Some(d.level_view.current.as_str()).filter(|c| !c.is_empty());
-    for w in store
+    for (h, w) in store
         .iter()
         .filter(|e| current.is_none_or(|c| cadcraft_doc::same_level(Some(c), cadcraft_doc::level_of(e).as_deref())))
-        .filter_map(|e| wall_of(e))
+        .filter_map(|e| Some((e.handle, wall_of(e)?)))
     {
         let tol = w.units.to_units(w.thickness()).max(1e-9);
-        let line = w.centreline();
+        let Some(line) = w.centreline().iter().map(|p| d.world_point(h, *p)).collect::<Option<Vec<_>>>() else { continue };
         let mid = |a: Vec2, b: Vec2| (a + b) * 0.5;
         let along = line.windows(2).any(|seg| {
             [seg[0], mid(seg[0], seg[1]), seg[1]]
@@ -116,7 +116,7 @@ fn run_roofadd(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let name = match str_param(p, "name") {
         Some(n) => n.to_string(),
-        None => next_name(s, "T", |e| roof_of(e).is_some())?,
+        None => next_name(s, "T", |e| roof_of(e).map(|p| p.name))?,
     };
     let last = s.last_used.design.clone();
     let mut r = RoofParams::new(&name, outline, HvacUnits::of(s.doc()?));
@@ -237,7 +237,7 @@ impl RoofAddM {
         RoofAddM { last: s.last_used.design.clone(), pts: Vec::new(), ask: Ask::Point }
     }
     fn finish(&mut self, s: &mut Session, outline: Vec<Vec2>) -> Result<Step> {
-        let name = next_name(s, "T", |e| roof_of(e).is_some())?;
+        let name = next_name(s, "T", |e| roof_of(e).map(|p| p.name))?;
         let mut r = RoofParams::new(&name, outline, HvacUnits::of(s.doc()?));
         (r.kind, r.overhang_mm) = (self.last.roof_kind, self.last.roof_overhang_mm);
         (r.pitch_deg, r.pitch_unit) = (self.last.roof_pitch_deg, self.last.roof_pitch_unit);

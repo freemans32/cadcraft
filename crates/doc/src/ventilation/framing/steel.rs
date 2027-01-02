@@ -52,6 +52,7 @@ impl FrameParams {
     pub(super) fn check_posts(&self, st: &mut FrameStudy, s: &Shape, wind: &Wind) {
         let (size, high) = (self.section(FramePart::Post), self.elevation_mm / 1000.0);
         let stiff = timber::STEEL.e * size.inertia() * 1e-9;
+        let press = st.bearing.down_safe + self.post_kn();
         for (when, w) in &wind.cases {
             // kN and kN/m on one truss, to the right.
             let [near, far, wall, back] = w.map(|p| p * s.gap);
@@ -62,7 +63,7 @@ impl FrameParams {
                 let top = head / 2.0 - held;
                 let foot = 1.5 * (load * high * high / 2.0 + top * high);
                 let side = 1.5 * (load * high + top);
-                let e = Effort { n: -st.bearing.down_safe, m: foot, v: side, upright: 2.0 * high, sideways: high / 2.0, edge: high / 2.0 };
+                let e = Effort { n: -press, m: foot, v: side, upright: 2.0 * high, sideways: high / 2.0, edge: high / 2.0 };
                 st.put(FramePart::Post, used(size, &timber::STEEL, &e, 1.0, false), when);
                 let lean = (load * high.powi(4) / 8.0 + top * high.powi(3) / 3.0).abs() / stiff;
                 st.put(FramePart::Post, Used { rate: lean / (high / LEAN), by: timber::DEFLECTION }, when);
@@ -72,6 +73,14 @@ impl FrameParams {
                 st.bearing.side = st.bearing.side.max(side.abs() / 1.5);
             }
         }
+    }
+
+    /// What a post under a steel truss weighs itself, kN, with its safety factor: the posts of a portal are in its own study.
+    fn post_kn(&self) -> f64 {
+        if self.model != FrameModel::SteelTruss {
+            return 0.0;
+        }
+        1.35 * self.section(FramePart::Post).weight(&timber::STEEL) * self.elevation_mm / 1000.0
     }
 
     /// The share of what is allowed that the head of a portal moves sideways by `lean` m.
@@ -117,8 +126,9 @@ impl FrameParams {
             ] {
                 let (f, size) = (st.force(part), self.section(part));
                 let force = f.pull.max(f.press);
-                let throat = force / (4.0 * size.b * WELD);
-                let wall = if let SectionForm::Tube { wall } = size.form { wall } else { size.b };
+                // Round a tube; along four edges of its width for a beam.
+                let (round, wall) = if let SectionForm::Tube { wall } = size.form { (2.0 * (size.b + size.h), wall) } else { (4.0 * size.b, size.b) };
+                let throat = force / (round * WELD);
                 list.push(FrameJoint {
                     ok: throat <= 1.1 * wall,
                     ..plain(name, None, force, "Weld all round, its throat", format!("{:.0} mm", throat.ceil().max(3.0)))
@@ -127,7 +137,7 @@ impl FrameParams {
         }
         list.push(plain("Posts, at half their height", Some(2 * n), 0.0, "Rail of the cladding that keeps them from going sideways", String::new()));
         let b = st.bearing;
-        list.push(plain("Foot of a post, downwards", Some(2 * n), b.down_safe, "Base plate on its footing", String::new()));
+        list.push(plain("Foot of a post, downwards", Some(2 * n), b.down_safe + self.post_kn(), "Base plate on its footing", String::new()));
         if b.up_safe > 0.05 {
             let size = format!("{:.2} m³", b.up_safe / 21.6);
             list.push(plain("Foot of a post, upwards", Some(2 * n), b.up_safe, "Anchor held by at least this much concrete", size));
@@ -183,7 +193,11 @@ impl FrameParams {
 }
 
 impl Forces {
-    pub(super) fn bent(&mut self, m: f64) {
-        self.bend = self.bend.max(m.abs());
+    /// The hardest of these and of `e`, whose load leaves the timber `strength` of what it has.
+    pub(super) fn take(&mut self, e: &Effort, strength: f64) {
+        self.bend = self.bend.max(e.m.abs());
+        self.pull = self.pull.max(e.n);
+        self.press = self.press.max(-e.n);
+        self.press_lasting = self.press_lasting.max(-e.n / strength);
     }
 }

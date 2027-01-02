@@ -96,7 +96,7 @@ fn settings(cmd: &str, p: &Value, e: &mut ElevatorParams) -> Result<()> {
 
 /// A lift for this load that serves the storeys of the drawing.
 fn usual(s: &Session, load_kg: f64) -> Result<ElevatorParams> {
-    let name = next_name(s, "ASC", |e| elevator_of(e).is_some())?;
+    let name = next_name(s, "ASC", |e| elevator_of(e).map(|p| p.name))?;
     let d = s.doc()?;
     let mut e = ElevatorParams::new(&name, load_kg, HvacUnits::of(d));
     if let Some((travel, stops)) = d.storeys_above() {

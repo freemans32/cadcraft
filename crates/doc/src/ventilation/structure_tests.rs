@@ -28,7 +28,7 @@ fn column(d: &mut Drawing, name: &str, at: (f64, f64)) -> crate::Handle {
 }
 
 fn beam(d: &mut Drawing, name: &str, text: &str, a: (f64, f64), b: (f64, f64)) -> crate::Handle {
-    let p = StructParams::beam(name, section(text), 1.0, units());
+    let p = StructParams::beam_of(name, text.into(), 1.0, units());
     d.add_beam(&Space::Model, Common::default(), p, Vec2::new(a.0, a.1), Vec2::new(b.0, b.1)).unwrap()
 }
 
@@ -174,6 +174,70 @@ fn a_beam_ending_on_another_stops_at_its_band_and_crossing_beams_are_left_alone(
     let alongside = beam(&mut d, "B4", "IPE 200", (0.0, 0.0), (3000.0, 0.0));
     d.cleanup_structure(&Space::Model).unwrap();
     assert_eq!((params(&d, alongside).trim_start_mm, params(&d, alongside).trim_end_mm), (0.0, 0.0));
+}
+
+#[test]
+fn beams_that_meet_by_their_ends_make_a_corner_and_one_carried_on_goes_through() {
+    let mut d = Drawing::new_metric();
+    let trims = |d: &Drawing, h| (params(d, h).trim_start_mm, params(d, h).trim_end_mm);
+    let a = beam(&mut d, "B1", "BA 300x500", (0.0, 0.0), (4000.0, 0.0));
+    let b = beam(&mut d, "B2", "BA 300x500", (4000.0, 0.0), (4000.0, 3000.0));
+    d.cleanup_structure(&Space::Model).unwrap();
+    assert_eq!((trims(&d, a), trims(&d, b)), ((0.0, 0.0), (0.0, 0.0)));
+    // A third one goes on from the first: the second now stops at their face.
+    let c = beam(&mut d, "B3", "BA 300x500", (4000.0, 0.0), (8000.0, 0.0));
+    d.cleanup_structure(&Space::Model).unwrap();
+    assert_eq!((trims(&d, a), trims(&d, b), trims(&d, c)), ((0.0, 0.0), (150.0, 0.0), (0.0, 0.0)));
+}
+
+#[test]
+fn a_beam_stops_at_the_round_face_of_a_column_of_its_own_storey_only() {
+    let mut d = Drawing::new_metric();
+    let c = StructParams::column_of("C1", "BA \u{d8}400".into(), units());
+    let h = d.add_column(&Space::Model, Common::default(), c, Vec2::ZERO, 0.0).unwrap();
+    let b = beam(&mut d, "B1", "IPE 200", (0.0, 0.0), (3000.0, 3000.0));
+    d.cleanup_structure(&Space::Model).unwrap();
+    assert!((params(&d, b).trim_start_mm - 200.0).abs() < 1e-6, "{}", params(&d, b).trim_start_mm);
+    for (h, level) in [(h, "R+1"), (b, "RDC")] {
+        d.modify_entity(h, |e| e.common.xdata = crate::with_level(&e.common.xdata, level)).unwrap();
+    }
+    d.cleanup_structure(&Space::Model).unwrap();
+    assert_eq!(params(&d, b).trim_start_mm, 0.0);
+    let on = crate::with_level(&[], "RDC");
+    assert!(d.structure_point_near(&Space::Model, Vec2::new(5.0, -5.0), 20.0, &on).is_some_and(|p| p.near(Vec2::ZERO, 1e-6)), "the beam");
+    assert!(d.structure_point_near(&Space::Model, Vec2::new(3005.0, 3000.0), 20.0, &crate::with_level(&[], "R+1")).is_none());
+}
+
+#[test]
+fn a_beam_scaled_as_a_block_is_as_long_as_it_is_drawn() {
+    let mut d = Drawing::new_metric();
+    let b = beam(&mut d, "B1", "IPE 200", (0.0, 0.0), (3000.0, 0.0));
+    let length = |d: &Drawing| d.struct_takeoff(&Space::Model).beams[0].length_m;
+    let before = length(&d);
+    d.modify_entity(b, |e| {
+        if let EntityKind::Insert(i) = &mut e.kind {
+            (i.scale.x, i.scale.y) = (2.0, 2.0);
+        }
+    })
+    .unwrap();
+    assert!((length(&d) - 2.0 * before).abs() < 1e-9);
+    d.cleanup_structure(&Space::Model).unwrap();
+    assert!((length(&d) - 2.0 * before).abs() < 1e-9 && (params(&d, b).length - 6000.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_small_concrete_section_is_read_back_as_it_was_and_names_are_left_alone_in_the_takeoff() {
+    for t in ["BA 5x5", "BA \u{d8}8", "BA 30x50", "BA 50x120", "BA 9.9x9.9"] {
+        let s = crate::parse_concrete(t).unwrap();
+        assert_eq!(crate::parse_concrete(&s.designation()), Some(s), "{t}");
+    }
+    let t = StructTakeoff {
+        lifts: vec!["A.1; nord".into()],
+        columns: vec![SectionQuantity { length_m: 2.5, ..Default::default() }],
+        ..Default::default()
+    };
+    let csv = t.csv(true, |w| w.to_string());
+    assert!(csv.contains("\"A.1; nord\"") && csv.contains(";2,5;"), "{csv}");
 }
 
 #[test]

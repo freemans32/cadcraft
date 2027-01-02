@@ -490,7 +490,14 @@ pub(super) fn edit_entities(
         keep_read_records(d, picked);
         crate::cmd::groups::tell_added(s, had);
     }
+    if out.iter().any(|h| is_roof(s, *h)) {
+        crate::cmd::roofedge::fit_neighbours(s, &out)?;
+    }
     Ok(out)
+}
+
+fn is_roof(s: &Session, h: Handle) -> bool {
+    s.doc().ok().and_then(|d| d.entity(h)).is_some_and(|e| cadcraft_doc::roof_of(e).is_some())
 }
 
 /// Read-time text records for copies, under the copies' handles ([`read_records`]).
@@ -526,7 +533,12 @@ pub(crate) fn keep_read_records(d: &mut cadcraft_doc::Drawing, picked: ReadRecor
 pub(super) fn erase(s: &mut Session, hs: &[Handle]) -> Result<usize> {
     let d = s.doc()?;
     let free: Vec<Handle> = hs.iter().copied().filter(|h| !d.entity(*h).and_then(|e| d.layer(&e.common.layer)).is_some_and(|l| l.locked)).collect();
+    let roofs = free.iter().any(|h| is_roof(s, *h));
     let n = erase_kept(s, &free)?;
+    if roofs {
+        // What they covered is seen again.
+        crate::cmd::roofedge::fit_neighbours(s, &[])?;
+    }
     s.set_selection(Vec::new());
     Ok(n)
 }

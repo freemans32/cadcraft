@@ -427,7 +427,8 @@ fn a_roof_stands_out_beyond_its_walls_by_its_overhang_given_edited_or_asked_at_t
     let wide =
         s.execute("roofadd", &json!({"points": [[0, 10000], [10000, 10000], [10000, 16000], [0, 16000]], "pitch": 30, "overhang": 500})).unwrap();
     assert!((plain["planArea"].as_f64().unwrap() - 60.0).abs() < 1e-9 && (wide["planArea"].as_f64().unwrap() - 77.0).abs() < 1e-9, "{plain} {wide}");
-    assert_eq!((plain["rise"].as_f64(), plain["ridge"].as_f64()), (wide["rise"].as_f64(), Some(10.0)), "the top does not move");
+    assert!((plain["rise"].as_f64().unwrap() - wide["rise"].as_f64().unwrap()).abs() < 1e-9, "the top does not move");
+    assert!((plain["ridge"].as_f64().unwrap() - 10.0).abs() < 1e-9);
     assert!((wide["ridge"].as_f64().unwrap() - 11.0).abs() < 1e-9, "the ridge runs to the edge of the roof");
     // Edited: 1 m instead, then none.
     s.execute("roofedit", &json!({"handle": wide["handle"], "overhang": 1000})).unwrap();
@@ -1380,4 +1381,74 @@ fn a_gate_is_drawn_alone_or_in_a_fence_set_up_changed_and_counted() {
     }
     s.execute("gateedit", &json!({"handle": fh.hex(), "gate": 0, "remove": true})).unwrap();
     assert!(fence(&s).gates.is_empty() && s.execute("gateedit", &json!({"handle": fh.hex(), "open": 10})).is_err());
+}
+
+#[test]
+fn a_roof_takes_back_its_gutter_when_the_one_that_covered_it_goes_away() {
+    use cadcraft_doc::roof_of;
+    let mut s = metric();
+    let main =
+        s.execute("roofadd", &json!({"points": [[0, 0], [16000, 0], [16000, 8000], [0, 8000]], "overhang": 400, "pitch": 40, "angle": 0})).unwrap();
+    let wing = json!({"points": [[5000, -7000], [11000, -7000], [11000, 0], [5000, 0]], "overhang": 400, "pitch": 40, "angle": 90});
+    let wing = s.execute("roofadd", &wing).unwrap();
+    let runs = |s: &Session| {
+        let h = Handle::parse_hex(main["handle"].as_str().unwrap()).unwrap();
+        roof_of(s.doc().unwrap().entity(h).unwrap()).unwrap().works().gutters.len()
+    };
+    assert_eq!(runs(&s), 3);
+    s.execute("move", &json!({"handles": [wing["handle"]], "delta": [0, -20000]})).unwrap();
+    assert_eq!(runs(&s), 2);
+    s.execute("move", &json!({"handles": [wing["handle"]], "delta": [0, 20000]})).unwrap();
+    assert_eq!(runs(&s), 3);
+    s.execute("erase", &json!({"handles": [wing["handle"]]})).unwrap();
+    assert_eq!(runs(&s), 2);
+}
+
+#[test]
+fn a_verge_under_a_shed_is_covered_at_both_ends() {
+    let mut s = metric();
+    let low = json!({"points": [[0, 0], [10000, 0], [10000, 6000], [0, 6000]], "pitch": 30, "angle": 0, "elevation": 3, "overhang": 0});
+    let low = s.execute("roofadd", &low).unwrap();
+    let shed = json!({"points": [[9000, -500], [12000, -500], [12000, 6500], [9000, 6500]], "kind": "shed", "pitch": 2, "angle": 90, "elevation": 4, "overhang": 0});
+    s.execute("roofadd", &shed).unwrap();
+    let r = cadcraft_doc::roof_of(s.doc().unwrap().entity(Handle::parse_hex(low["handle"].as_str().unwrap()).unwrap()).unwrap()).unwrap();
+    let t = r.trim.unwrap();
+    let on: Vec<_> = t.covered.iter().filter(|c| c.edge == 1).map(|c| (c.from, c.to)).collect();
+    assert!(on.len() == 2 && on[0].0 < 1e-6 && on[0].1 < 0.5 && on[1].0 > 0.5 && on[1].1 > 1.0 - 1e-6, "{on:?}");
+}
+
+#[test]
+fn a_roof_square_to_a_frame_is_not_laid_on_it_and_a_number_is_never_used_twice() {
+    use cadcraft_doc::roof_of;
+    let mut s = metric();
+    let pts = json!([[0, 0], [12000, 0], [12000, 8000], [0, 8000]]);
+    let roof = s.execute("roofadd", &json!({"points": pts, "pitch": 20, "angle": 90})).unwrap();
+    s.execute("roofframeadd", &json!({"points": [[0, 0], [12000, 0], [0, 8000]], "pitch": 35, "model": "traditional", "elevation": 2.6})).unwrap();
+    let r = |s: &Session| roof_of(s.doc().unwrap().entity(Handle::parse_hex(roof["handle"].as_str().unwrap()).unwrap()).unwrap()).unwrap();
+    assert_eq!(r(&s).pitch_deg, 20.0);
+    // The first of two roofs is erased: the next one does not take the name of the second.
+    let second = s.execute("roofadd", &json!({"points": [[30000, 0], [40000, 0], [40000, 8000], [30000, 8000]]})).unwrap();
+    s.execute("erase", &json!({"handles": [roof["handle"]]})).unwrap();
+    let third = s.execute("roofadd", &json!({"points": [[50000, 0], [60000, 0], [60000, 8000], [50000, 8000]]})).unwrap();
+    let name =
+        |v: &serde_json::Value| roof_of(s.doc().unwrap().entity(Handle::parse_hex(v["handle"].as_str().unwrap()).unwrap()).unwrap()).unwrap().name;
+    assert_ne!(name(&second), name(&third));
+}
+
+#[test]
+fn a_frame_counts_the_widest_of_the_wings_that_are_left() {
+    let mut s = metric();
+    let add = |s: &mut Session, p: serde_json::Value| s.execute("roofframeadd", &p).unwrap()["handle"].clone();
+    let main = add(&mut s, json!({"points": [[0, 0], [24000, 0], [0, 9000]], "model": "traditional", "elevation": 2.6, "pitch": 40}));
+    let wing = |x: i32, w: i32| json!({"points": [[x + w, -7000], [x + w, 0], [x, -7000]], "model": "traditional", "elevation": 2.6, "pitch": 40, "valley": "end"});
+    add(&mut s, wing(3000, 5000));
+    let wide = add(&mut s, wing(13000, 7000));
+    let carried = |s: &Session| {
+        let h = Handle::parse_hex(main.as_str().unwrap()).unwrap();
+        cadcraft_doc::frame_of(s.doc().unwrap().entity(h).unwrap()).unwrap().wing.map(|w| w.span_mm.round())
+    };
+    assert_eq!(carried(&s), Some(7000.0));
+    // Both at once: the carrier, edited with the wing, still learns that it is gone.
+    s.execute("roofframeedit", &json!({"handles": [wide, main], "valley": "none"})).unwrap();
+    assert_eq!(carried(&s), Some(5000.0));
 }

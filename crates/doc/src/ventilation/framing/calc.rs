@@ -147,6 +147,9 @@ impl Shape {
     }
 }
 
+/// Two places of a truss closer than this, m, are one node.
+const NEAR_M: f64 = 0.02;
+
 /// A bar of a truss.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Bar {
@@ -211,7 +214,7 @@ struct Builder<'a> {
 impl Builder<'_> {
     fn node(&mut self, x: f64, z: f64) -> usize {
         let at = Vec2::new(x, z);
-        self.t.nodes.iter().position(|n| n.dist(at) < 0.02).unwrap_or_else(|| {
+        self.t.nodes.iter().position(|n| n.dist(at) < NEAR_M).unwrap_or_else(|| {
             self.t.nodes.push(at);
             self.t.nodes.len() - 1
         })
@@ -267,7 +270,8 @@ impl Builder<'_> {
     fn slopes(&mut self, s: &Shape, more: &[f64]) -> [Vec<usize>; 2] {
         let mut at: Vec<f64> = (0..=s.purlins + 1).map(|k| k as f64 / (s.purlins + 1) as f64).chain(more.iter().copied()).collect();
         at.sort_by(f64::total_cmp);
-        at.dedup_by(|a, b| (*a - *b).abs() <= 0.004);
+        // As close as two places are one node.
+        at.dedup_by(|a, b| (*a - *b).abs() * s.slant < NEAR_M);
         [false, true].map(|far| {
             let mut nodes: Vec<usize> = at
                 .iter()
@@ -511,6 +515,13 @@ struct Mix {
     rare: bool,
     fire: bool,
     when: &'static str,
+}
+
+impl Mix {
+    /// What it leaves of the everyday strength of the timber: the whole of it under an exceptional snow.
+    fn leaves(&self, m: &Strength) -> f64 {
+        self.lasting * if self.rare { m.safety } else { 1.0 }
+    }
 }
 
 impl FrameParams {
@@ -870,11 +881,8 @@ impl FrameParams {
                     let e = Effort { edge: if e.m * if bar.way < 0.0 { -1.0 } else { 1.0 } >= 0.0 { bar.upper } else { bar.lower }, ..e };
                     let u = if c.fire { self.after_fire(bar.size, &m, &e, 4) } else { used(bar.size, &m, &e, c.lasting, c.rare) };
                     st.put(bar.part, u, c.when);
-                    if !c.rare {
-                        most.bent(e.m);
-                        most.pull = most.pull.max(e.n);
-                        most.press = most.press.max(-e.n);
-                        most.press_lasting = most.press_lasting.max(-e.n / c.lasting);
+                    if !c.fire {
+                        most.take(&e, c.leaves(&m));
                     }
                 }
             }
@@ -1009,7 +1017,10 @@ impl FrameParams {
         // In a steel frame, the low end of the slope is already on its truss.
         let steel = self.model.steel();
         let low = if steel { 0.0 } else { half + over };
-        let direct = low * (dead + self.snow().roof * cos) * s.gap;
+        let snow = self.snow();
+        // What the weight, the snow and the wind on its slope leave there, each by its factor.
+        let straight = |g: f64, n: f64, wind: f64| low * (g * dead + (n * snow.roof + wind) * cos) * s.gap;
+        let direct = straight(1.0, 1.0, 0.0);
         let sum = |k: [f64; UNITS]| -> Vec<Vec2> {
             (0..truss.bearings.len()).map(|i| solved.iter().zip(&k).fold(Vec2::ZERO, |a, (s, k)| a + s.bearing[i] * *k)).collect()
         };
@@ -1032,10 +1043,20 @@ impl FrameParams {
                 b.side_safe = b.side_safe.max(r.x.abs());
             }
         }
-        let hard = wind.cases.iter().map(|(_, w)| blow(0.9, w, 1.35, 1.5, 1.05, 1.35)).chain([still([1.35, 1.5, 1.5, 1.05, 1.35])]);
-        for r in hard.map(&sum) {
-            for (i, r) in r.iter().enumerate() {
-                b.down_safe = b.down_safe.max(r.y + outer(i) * 1.42 * direct);
+        // The same loads together as for the pieces: the snow leads, the wind leads, the exceptional snow.
+        let mut hard = vec![(still([1.35, 1.5, 1.5, 1.05, 1.35]), [straight(1.35, 1.5, 0.0); 2])];
+        for (_, w) in &wind.cases {
+            let low = |n: f64, k: f64| [w[0], w[1]].map(|w| straight(1.35, n, k * w));
+            hard.push((blow(0.9, w, 1.35, 1.5, 1.05, 1.35), low(1.5, 0.9)));
+            hard.push((blow(1.5, w, 1.35, 0.75, 1.05, 1.35), low(0.75, 1.5)));
+        }
+        if snow.exceptional > 0.0 && snow.roof > 0.0 {
+            let q = snow.exceptional / snow.roof;
+            hard.push((still([1.0, q, q, 0.3, 1.0]), [straight(1.0, q, 0.0); 2]));
+        }
+        for (k, low) in hard {
+            for (i, r) in sum(k).iter().enumerate() {
+                b.down_safe = b.down_safe.max(r.y + low.get(i).copied().unwrap_or(0.0));
             }
         }
         b.side_safe = b.side_safe.max(1.42 * b.side);

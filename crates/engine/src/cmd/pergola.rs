@@ -69,7 +69,7 @@ fn run_pergolaadd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "pergolaadd";
     let at = super::point_param(p, "at").ok_or_else(|| bad(CMD, "`at` ([x, y]) is required"))?;
     let size = |key: &str| number(CMD, p, key)?.ok_or_else(|| bad(CMD, format!("`{key}` (mm) is required")));
-    let mut g = PergolaParams::new(&next_name(s, "PG", |e| pergola_of(e).is_some())?, size("width")?, size("depth")?, HvacUnits::of(s.doc()?));
+    let mut g = PergolaParams::new(&next_name(s, "PG", |e| pergola_of(e).map(|p| p.name))?, size("width")?, size("depth")?, HvacUnits::of(s.doc()?));
     change(CMD, p, &mut g)?;
     let angle = number(CMD, p, "angle")?.unwrap_or(0.0).to_radians();
     let (n, h) = (g.count(), add(s, &g, at, angle)?);
@@ -122,7 +122,7 @@ impl PergolaAddM {
     }
 
     fn finish(&self, s: &mut Session, far: Vec2) -> Result<Step> {
-        let name = next_name(s, "PG", |e| pergola_of(e).is_some())?;
+        let name = next_name(s, "PG", |e| pergola_of(e).map(|p| p.name))?;
         let Some((g, at, rotation)) = self.placed(s, &name, far) else { return Ok(Step::Continue) };
         match add(s, &g, at, rotation) {
             Ok(_) => {
