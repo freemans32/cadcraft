@@ -1623,6 +1623,7 @@ menu	View	视图
 	Height Zone	高度区域
 	Edit Height Zone	编辑高度区域
 	Riser	立管
+	Duct Riser	风管立管
 	Quantities	工程量
 	HVAC Quantities	暖通工程量
 	Equipment	设备
@@ -2235,8 +2236,9 @@ menu	View	视图
 	Base unit	地柜
 	Worktop with base units	操作台与地柜
 	Kitchen island	厨房岛台
-	Wall unit	吊柜
-	Tall unit	高柜
+	Wall unit	壁挂机
+	Tall kitchen unit	高柜
+	Wall cupboard	吊柜
 	Refrigerator	冰箱
 	Fridge-freezer	冰箱冷冻一体机
 	American fridge	对开门冰箱

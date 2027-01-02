@@ -37,7 +37,7 @@ const HELPS: &[Help] = &[
         figures: &[("", distribute)],
     },
     Help {
-        id: "Riser",
+        id: "Duct Riser",
         steps: &[
             "Start the tool and click the corners of the shaft, then press Enter.",
             "In Properties, Direction says where the riser goes: to the floor above, to the floor below, or through this floor; then fill in each side.",

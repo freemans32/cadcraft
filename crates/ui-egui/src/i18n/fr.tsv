@@ -1597,6 +1597,7 @@
 	Edit Height Zone	Modifier la zone de hauteur
 	Altitude of the underside (m)	Altitude du dessous (m)
 	Riser	Colonne
+	Duct Riser	Colonne de gaines
 	Quantities	Métré
 	HVAC Quantities	Métré CVC
 	Level	Niveau
@@ -4700,7 +4701,8 @@ echo	Not a type of fixture: see FIXTUREADD.	Ce n'est pas un type d'appareil : vo
 	Base unit	Meuble bas
 	Worktop with base units	Plan de travail et meubles bas
 	Kitchen island	Îlot de cuisine
-	Tall unit	Colonne
+	Tall kitchen unit	Colonne de cuisine
+	Wall cupboard	Meuble haut
 	Refrigerator	Réfrigérateur
 	Fridge-freezer	Réfrigérateur-congélateur
 	American fridge	Réfrigérateur américain

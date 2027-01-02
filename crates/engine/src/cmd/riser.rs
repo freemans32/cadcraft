@@ -15,15 +15,15 @@ use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, St
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("riseradd", "Riser", run_add)
-            .menu(&["Draw", "HVAC", "Riser"])
+        CommandSpec::new("riseradd", "Duct Riser", run_add)
+            .menu(&["Draw", "HVAC", "Duct Riser"])
             .params(
                 "{points | handle (closed polyline) | at + width + depth (mm), name?, air? (supply|extract|fresh|exhaust), direction? (up|down), \\
                  way? (up|down: it goes to the floor above, below; fromAbove|fromBelow: it comes from there and stops here; throughUp|throughDown), incomingFlow? (m³/h that comes from, or goes on to, the other floors: written at the lower end of the leader), incomingSize? (its section; default: sized for that flow), flow? (m³/h), size? (diameter, \"400x250\" or \"auto\"), height? (mm, floor to floor), labelHeight? (mm)} → {handle, name}",
             )
             .interactive(|s| Ok(Box::new(RiserAddM::new(s)))),
         CommandSpec::new("elecriser", "Electrical Riser", run_add_power)
-            .menu(&["Draw", "Electricity", "Riser"])
+            .menu(&["Draw", "Electricity", "Electrical Riser"])
             .params(
                 "{points | handle (closed polyline) | at + width + depth (mm), name?, medium? (power|lighting|data|safety; default power), lines? (a list: a circuit name, or {usage? (power|lighting|data|safety|bus), circuit?, section? (mm², or the cable as written: 3G1.5, 2x0.75 blindé), colour? (#rrggbb: a colour of its own for the line), \
                  load? (kW carried at this level), incomingLoad? (kW that comes from, or goes on to, the other floors: added to the circuit's load)}; default one line), or circuit, section, load and \
