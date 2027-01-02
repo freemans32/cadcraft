@@ -75,6 +75,7 @@ impl crate::Drawing {
         let ducts: Vec<(Handle, DuctParams, Vec2, Vec2)> = self
             .on_storey(&crate::Space::Model, storey)
             .filter_map(|e| self.duct_ends(e.handle).map(|(p, a, b)| (e.handle, p, a, b)))
+            .filter(|r| !r.1.is_vertical())
             .take(MAX_DUCTS)
             .collect();
         let reach = |p: &DuctParams| tol.max(AXIS_REACH * p.units.to_units(p.plan_width_mm()));

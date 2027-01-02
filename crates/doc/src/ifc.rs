@@ -18,7 +18,8 @@ use std::fmt::Write as _;
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::ventilation::{
-    AccessoryKind, DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of, space_of, struct_of,
+    AccessoryKind, DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of,
+    space_of, struct_of,
 };
 use crate::{Drawing, EntityKind, Handle, OpeningKind, OpeningParams, Result, level_of, opening_of, wall_of};
 
@@ -475,7 +476,15 @@ impl Ctx {
     }
 
     /// An element standing on `feet` (millimetres, in the drawing), from `z` up by its height: its placement is at `a`, its x axis toward `b`.
-    fn standing(&mut self, (class, name): (&str, &str), h: Handle, layer: &str, (a, b): (Vec2, Vec2), feet: &[Vec<Vec2>], (z, tall): (f64, f64)) -> Option<usize> {
+    fn standing(
+        &mut self,
+        (class, name): (&str, &str),
+        h: Handle,
+        layer: &str,
+        (a, b): (Vec2, Vec2),
+        feet: &[Vec<Vec2>],
+        (z, tall): (f64, f64),
+    ) -> Option<usize> {
         let x = (b - a).normalized();
         let local = |p: &Vec2| Vec2::new((*p - a).dot(x), (*p - a).dot(x.perp()));
         let axis = self.s.axis3((a.x, a.y, 0.0), Some((0.0, 0.0, 1.0)), Some((x.x, x.y, 0.0)));
@@ -786,7 +795,9 @@ impl Drawing {
                 }
                 let heat = self.heat_load.opening_heat(&self.heat_load.coefficients(), &op);
                 if heat.own.is_some() {
-                    said.push(cx.s.add(format!("IFCPROPERTYSINGLEVALUE('ThermalTransmittance',$,IFCTHERMALTRANSMITTANCEMEASURE({}),$)", real(heat.u))));
+                    said.push(
+                        cx.s.add(format!("IFCPROPERTYSINGLEVALUE('ThermalTransmittance',$,IFCTHERMALTRANSMITTANCEMEASURE({}),$)", real(heat.u))),
+                    );
                 }
                 if !said.is_empty() {
                     cx.property_set(e, if op.is_door() { "Pset_DoorCommon" } else { "Pset_WindowCommon" }, &said, "fire", h);
@@ -807,7 +818,16 @@ impl Drawing {
             let z = p.altitude_mm().or_else(|| cx.laid.get(&h).copied())? + hgt / 2.0;
             let round = (p.shape == crate::ventilation::DuctShape::Round).then_some(p.diameter_mm);
             cx.placed(a * mm, rot, |cx| {
-                let solids: Vec<usize> = cx.s.run_solid(Vec2::ZERO, Vec2::X * (a.dist(b) * mm), z, round, (w, hgt)).into_iter().collect();
+                let solids: Vec<usize> = if p.is_vertical() {
+                    let (c, low) = (Vec2::X * (a.dist(b) * mm / 2.0), z - hgt / 2.0 + p.rise_mm().min(0.0));
+                    let ring = match round {
+                        Some(d) => (0..32).map(|k| c + Vec2::from_angle(f64::from(k) * std::f64::consts::TAU / 32.0) * (d / 2.0)).collect(),
+                        None => rectangle(c, 0.0, hgt, w).to_vec(),
+                    };
+                    cx.s.extruded_outline(&ring, &[], low, p.rise_mm().abs()).into_iter().collect()
+                } else {
+                    cx.s.run_solid(Vec2::ZERO, Vec2::X * (a.dist(b) * mm), z, round, (w, hgt)).into_iter().collect()
+                };
                 cx.element(("IFCDUCTSEGMENT", "$", ""), &format!("Duct {}", p.size_label()), h, layer, &solids)
             })
         } else if let Some((p, a, b)) = self.pipe_ends(h) {
@@ -826,7 +846,11 @@ impl Drawing {
         } else if space_of(e).is_some() {
             self.ifc_equipment(cx, e, h, layer, (at, rot))
         } else {
-            cx.placed(at, rot, |cx| self.ifc_networks(cx, e, h, layer).or_else(|| self.ifc_equipment(cx, e, h, layer, (Vec2::ZERO, 0.0))).or_else(|| self.ifc_others(cx, e, h, layer)))
+            cx.placed(at, rot, |cx| {
+                self.ifc_networks(cx, e, h, layer)
+                    .or_else(|| self.ifc_equipment(cx, e, h, layer, (Vec2::ZERO, 0.0)))
+                    .or_else(|| self.ifc_others(cx, e, h, layer))
+            })
         }
     }
 
@@ -923,7 +947,17 @@ impl Drawing {
                 };
                 let solids = cx.boxed(at, rot, w, deep, dv.height_mm, tall);
                 return cx.element((class.0, class.1, ""), &dv.name, h, layer, &solids);
-            } else if dv.kind.is_fire() || matches!(dv.kind, DeviceKind::WifiAccessPoint | DeviceKind::Camera | DeviceKind::BadgeReader | DeviceKind::Intercom | DeviceKind::Extinguisher | DeviceKind::Sprinkler) {
+            } else if dv.kind.is_fire()
+                || matches!(
+                    dv.kind,
+                    DeviceKind::WifiAccessPoint
+                        | DeviceKind::Camera
+                        | DeviceKind::BadgeReader
+                        | DeviceKind::Intercom
+                        | DeviceKind::Extinguisher
+                        | DeviceKind::Sprinkler
+                )
+            {
                 let class = match dv.kind {
                     DeviceKind::SmokeDetector => ("IFCSENSOR", ".SMOKESENSOR."),
                     DeviceKind::HeatDetector => ("IFCSENSOR", ".HEATSENSOR."),
@@ -946,7 +980,10 @@ impl Drawing {
         } else if space_of(e).is_some() {
             let (sp, outline) = self.space_outline(h)?;
             let pts: Vec<Vec2> = outline.iter().map(|p| *p * cx.mm).collect();
-            let solids: Vec<usize> = cx.s.extruded_outline(&pts, &[], 0.0, sp.options.ceiling_height_m.map_or(DEFAULT_SPACE_HEIGHT_MM, |m| m * 1000.0)).into_iter().collect();
+            let solids: Vec<usize> =
+                cx.s.extruded_outline(&pts, &[], 0.0, sp.options.ceiling_height_m.map_or(DEFAULT_SPACE_HEIGHT_MM, |m| m * 1000.0))
+                    .into_iter()
+                    .collect();
             if solids.is_empty() {
                 return None;
             }

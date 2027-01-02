@@ -2344,3 +2344,112 @@ fn an_end_is_cut_as_far_as_the_elbow_before_it_and_no_further() {
     assert!(deg > 0.0 && deg < 45.0 && 1200.0 * deg.to_radians().tan() <= straight + 1e-6, "{deg}");
     wide.generate(false).unwrap();
 }
+
+/// Every duct of the drawing: what it is and where it starts and ends.
+fn laid(s: &Session) -> Vec<(cadcraft_doc::DuctParams, cadcraft_geom::Vec2, cadcraft_geom::Vec2)> {
+    let d = s.doc().unwrap();
+    d.model.iter().filter_map(|e| d.duct_ends(e.handle)).collect()
+}
+
+fn typed(s: &mut Session, lines: &[&str]) {
+    for t in lines {
+        s.cmdline(t).unwrap();
+    }
+}
+
+#[test]
+fn a_duct_goes_straight_up_from_the_floor_and_on_at_the_height_it_reached() {
+    let mut s = metric();
+    // From the floor, 3 m up; there is no run before it, so its way in plan is asked; then a run at the top.
+    typed(&mut s, &["ductadd", "0,0", "Vertical", "0", "3", "90", "1000,0", "5000,0", ""]);
+    assert!(s.running.is_none());
+    let runs = laid(&s);
+    let [(up, a, b), (on, c, _)] = &runs[..] else { panic!("{}", runs.len()) };
+    assert!(up.is_vertical() && up.level_mm == Some(0.0) && up.end_level_mm == Some(3000.0));
+    assert!((up.length_m() - 3.0).abs() < 0.01 && a.dist(*b) < up.plan_width_mm());
+    assert!(c.near(*b, 1e-6) && on.level_mm == Some(3000.0) && on.end_level_mm.is_none());
+    // No change of level is added to the run it leads to, and its plan shows its section.
+    assert!(on.steps.is_empty() && on.elbow.is_none());
+    assert!(up.generate(false).unwrap().iter().any(|p| matches!(p.kind, EntityKind::Circle(_))));
+    // A run begun later on it goes on from its free end, at the altitude it has there.
+    let mut s = metric();
+    typed(&mut s, &["ductadd", "0,0", "Vertical", "0", "3", "90", "1000,0", "", "ductadd", "0,0", "0,4000", ""]);
+    let runs = laid(&s);
+    assert!(runs[1].1.near(runs[0].2, 1e-6) && runs[1].0.level_mm == Some(3000.0));
+    // Dragging either of its ends takes it along whole.
+    let h = s.doc().unwrap().model.iter().next().unwrap().handle;
+    assert!(s.doc_mut().unwrap().stretch_duct_grip(h, 2, cadcraft_geom::Vec2::new(500.0, 900.0)).unwrap());
+    assert!(laid(&s)[0].0.is_vertical());
+}
+
+#[test]
+fn a_duct_slopes_at_the_angle_typed_towards_the_mouse_and_undo_takes_it_back() {
+    let mut s = metric();
+    // Straight on, then 45° down towards the top of the drawing, then level again.
+    typed(&mut s, &["ductadd", "0,0", "4000,0", "Vertical", "2.5", "-1.5", "45", "4000,9000", "4000,6000", ""]);
+    let runs = laid(&s);
+    let [(first, ..), (slope, a, b), (last, c, _)] = &runs[..] else { panic!("{}", runs.len()) };
+    assert!((a.dist(*b) - 1500.0).abs() < 1e-6 && (b.x - a.x).abs() < 1e-6 && b.y > a.y);
+    assert!((slope.rise_mm() + 1500.0).abs() < 1e-6 && !slope.is_vertical());
+    // The run before had no altitude: it is at the one the slope starts from.
+    assert_eq!((first.level_mm, last.level_mm), (Some(2500.0), Some(1000.0)));
+    assert!(c.near(*b, 1e-6) && first.steps.is_empty() && last.steps.is_empty());
+    // Undo after a vertical length goes back to the run before it, whichever edge it is laid by.
+    let mut s = metric();
+    typed(&mut s, &["ductadd", "0,0"]);
+    s.cycle_alignment();
+    typed(&mut s, &["4000,0", "Vertical", "1", "2", "90"]);
+    let runs = laid(&s);
+    assert!(runs.len() == 2 && runs[1].1.near(runs[0].2, 1e-6) && runs[1].0.is_vertical());
+    typed(&mut s, &["u", "4000,3000", ""]);
+    let runs = laid(&s);
+    assert!(runs.len() == 2 && runs.iter().all(|r| !r.0.is_vertical()));
+    // What will not do is asked again, nothing is drawn.
+    let mut s = metric();
+    typed(&mut s, &["ductadd", "0,0", "Vertical", "abc", "0", "0", "3", "5", "60", "1000,0", ""]);
+    let runs = laid(&s);
+    assert!(runs.len() == 1 && runs[0].0.rise_mm() == 3000.0 && !runs[0].0.is_vertical());
+    for bad in [json!({"points": [[0, 0]]}), json!({"points": [[0, 0]], "rise": 0}), json!({"points": [[0, 0]], "rise": 2, "slope": 5})] {
+        assert!(s.execute("ductadd", &bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn sizing_goes_through_a_vertical_duct_and_counts_its_length_and_its_elbows() {
+    // At the top of a slope the run turns in plan as well: a square elbow there, a slanted one at its foot.
+    for (slope, elbows) in [(90, (2, 0)), (45, (1, 1))] {
+        let mut s = metric();
+        s.execute("ahuadd", &json!({"at": [0, 0]})).unwrap();
+        s.execute("ductadd", &json!({"points": [[750, 0], [5000, 0]], "altitude": 0.5, "rise": 3, "slope": slope})).unwrap();
+        let end = laid(&s)[1].2;
+        // One that crosses the foot in plan, at the top: it is not joined to the run below.
+        s.execute("ductadd", &json!({"points": [[end.x, end.y], [end.x, 4000]], "altitude": 3.5})).unwrap();
+        s.execute("airterminaladd", &json!({"at": [end.x, 4000], "flow": 600})).unwrap();
+        let r = s.execute("ductsize", &json!({})).unwrap();
+        let net = &r["networks"][0];
+        assert_eq!(net["segments"].as_array().unwrap().len(), 3, "{net}");
+        assert_eq!(net["totalFlow"], 600.0);
+        assert!(laid(&s).iter().all(|d| d.0.flow_m3h == Some(600.0) && d.0.steps.is_empty()), "{slope}");
+        let t = s.doc().unwrap().takeoff("").unwrap();
+        let count = |name: &str| t.fittings.iter().filter(|f| f.name == name).map(|f| f.count).sum::<usize>();
+        assert_eq!((count("Elbow 90°"), count("Elbow 45°")), elbows, "{slope}");
+        let length: f64 = t.ducts.iter().map(|d| d.length_m).sum();
+        let drawn: f64 = laid(&s).iter().map(|d| d.0.length_m()).sum();
+        assert!((length - drawn).abs() < 0.02 && length > 4.25 + 3.0 + 3.9, "{length} {drawn}");
+    }
+}
+
+#[test]
+fn a_duct_goes_down_from_a_short_run_that_has_its_height_from_the_unit() {
+    let mut s = metric();
+    let unit = s.execute("ahuadd", &json!({"at": [0, 0]})).unwrap()["handle"].clone();
+    s.execute("ahuedit", &json!({"handle": unit, "altitude": 1.0})).unwrap();
+    // A stub with no altitude of its own on the connection, then a run laid near the floor.
+    let tip = ahu_of(s.doc().unwrap().entity(hd(&unit)).unwrap()).unwrap().port_tips().into_iter().map(|t| t.0).find(|t| t.x > 0.0).unwrap();
+    let (x, y) = (tip.x + 400.0, tip.y);
+    s.execute("ductadd", &json!({"points": [[tip.x, y], [x, y]], "diameter": 355})).unwrap();
+    s.execute("ductadd", &json!({"points": [[x, y], [x, y - 5600.0]], "diameter": 355, "altitude": 0.1})).unwrap();
+    let runs = laid(&s);
+    assert!(runs[0].0.level_mm.is_none() && runs[1].0.steps.len() == 1, "{:?}", runs[1].0.steps);
+    assert!(runs[1].0.steps[0].shift_mm < -500.0);
+}

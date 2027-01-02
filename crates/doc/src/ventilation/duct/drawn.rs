@@ -196,6 +196,58 @@ impl DuctParams {
         }
     }
 
+    /// Whether the run goes straight up or down: it has hardly any length in plan, which then shows its section.
+    pub fn is_vertical(&self) -> bool {
+        self.length * self.units.mm_per_unit <= 1.5 * super::VERTICAL_PLAN_MM && self.rise_mm().abs() >= super::VERTICAL_MIN_MM
+    }
+
+    /// The size of the section along the run's direction in plan, mm, for a vertical run (its width is across).
+    pub fn plan_depth_mm(&self) -> f64 {
+        match self.shape {
+            DuctShape::Round => self.diameter_mm,
+            DuctShape::Rectangular => self.height_mm,
+        }
+    }
+
+    /// The section of a vertical run as seen from above: its outline with a diagonal when it goes up from its start, two when it goes down, and its
+    /// insulation round it.
+    fn vertical_pieces(&self, r: f64, flip_label: bool, layer: &'static str) -> Vec<HvacPiece> {
+        let u = |mm: f64| self.units.to_units(mm);
+        let (c, d) = (Vec2::new(self.length / 2.0, 0.0), u(self.plan_depth_mm()) / 2.0);
+        let round = self.shape == DuctShape::Round;
+        let outline = |by: f64| {
+            let kind = if round {
+                EntityKind::Circle(crate::Circle { center: v3(c), radius: r + by })
+            } else {
+                let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| c + Vec2::new(x * (d + by), y * (r + by)));
+                let vertices = corners.into_iter().map(|p| PolyVertex { p, bulge: 0.0, start_width: 0.0, end_width: 0.0 }).collect();
+                EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false })
+            };
+            HvacPiece { layer, kind }
+        };
+        let k = if round { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+        let slash = |way: f64| {
+            let half = Vec2::new(d, way * r) * k;
+            HvacPiece { layer, kind: EntityKind::Line(Line { a: v3(c - half), b: v3(c + half) }) }
+        };
+        let mut pieces = vec![outline(0.0), slash(1.0)];
+        if self.rise_mm() < 0.0 {
+            pieces.push(slash(-1.0));
+        }
+        if let Some(i) = self.insulation {
+            pieces.push(outline(if i.side == InsulationSide::Outside { u(i.thickness_mm) } else { -u(i.thickness_mm) }));
+        }
+        pieces.extend(self.mark_pieces(r, flip_label));
+        if !self.hide_label {
+            let mut t = label(self.label_centre(r, flip_label), u(self.label_height_mm), self.label_text());
+            if let EntityKind::Text(x) = &mut t {
+                x.rotation = if flip_label { std::f64::consts::PI } else { 0.0 };
+            }
+            pieces.push(HvacPiece { layer, kind: t });
+        }
+        pieces
+    }
+
     /// The altitude of the underside at one end, mm: that of a sloping run is not the same at both.
     pub fn altitude_at_mm(&self, at_end: bool) -> Option<f64> {
         self.end_level_mm.filter(|_| at_end).or(self.altitude_mm())
@@ -457,6 +509,9 @@ impl DuctParams {
         self.validate()?;
         let r = self.units.to_units(self.plan_width_mm()) / 2.0;
         let layer = super::super::subnetwork_layer(self.layer(), self.subnetwork_colour.as_deref());
+        if self.is_vertical() {
+            return Ok(self.vertical_pieces(r, flip_label, layer));
+        }
         let mut pieces = Vec::new();
         // What an elbow takes at each end; a cone is drawn only where no elbow is.
         let cone = self.cone(r);
@@ -609,7 +664,10 @@ impl DuctParams {
         }
         // A sloping run says where it ends and how steep it is.
         if let (Some(e), true) = (self.end_level_mm, self.rise_mm().abs() > 0.5) {
-            text.push_str(&format!("→{:.2} {:+.1}%", e / 1000.0, 100.0 * self.rise_mm() / self.straight_mm().max(1e-6)));
+            text.push_str(&format!("→{:.2}", e / 1000.0));
+            if !self.is_vertical() {
+                text.push_str(&format!(" {:+.1}%", 100.0 * self.rise_mm() / self.straight_mm().max(1e-6)));
+            }
         }
         text
     }
@@ -636,6 +694,10 @@ impl DuctParams {
     pub(super) fn label_offset(&self, mid: f64, r: f64, flip_label: bool) -> f64 {
         let h = self.units.to_units(self.label_height_mm);
         let up = if flip_label { -1.0 } else { 1.0 };
+        if self.is_vertical() {
+            // Beside the section, clear of its insulation.
+            return up * (r + self.insulation.map_or(0.0, |i| self.units.to_units(i.thickness_mm)) + h);
+        }
         let mid_mm = mid / self.units.to_units(1.0);
         if self.covers.iter().any(|c| c.dash_mm[0] <= mid_mm && mid_mm <= c.dash_mm[1]) {
             (r + 1.4 * h) * up

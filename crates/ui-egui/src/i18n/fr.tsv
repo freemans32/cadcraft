@@ -9971,3 +9971,10 @@ option	unequal	Inégaux
 	With a door	Avec une porte
 	Solid foot row and a door	Allège pleine et une porte
 	Opening lights at the top	Ouvrants en haut
+	Enter altitude of the underside where it starts (m)	Saisissez l’altitude du dessous au départ (m)
+	Enter angle with the horizontal (degrees, 90: straight up or down)	Saisissez l’angle avec l’horizontale (degrés, 90 : tout droit vers le haut ou le bas)
+	Specify the way it goes in plan	Indiquez la direction en plan
+	Requires an angle of 10 to 80 degrees, or 90 to go straight up or down.	Il faut un angle de 10 à 80 degrés, ou 90 pour aller tout droit vers le haut ou le bas.
+	Requires a height of at least 0.10 m.	Il faut une hauteur d’au moins 0,10 m.
+	To go up or down, choose Vertical after a point: the height (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse. From a first point, type altitude 0 to start from the floor.	Pour monter ou descendre, choisissez Vertical après un point : la hauteur (négative : vers le bas), l’angle (90 va tout droit, 45 fait une pente), puis la direction à la souris. Depuis un premier point, tapez l’altitude 0 pour partir du sol.
+echo	Altitude of the underside: {a} m	Altitude du dessous : {a} m

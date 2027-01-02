@@ -50,6 +50,7 @@ const HELPS: &[Help] = &[
         steps: &[
             "Click the points of the run: one duct is drawn per segment.",
             "Start on a unit's collar, end on a terminal; start on another duct to make a tee.",
+            "To go up or down, choose Vertical after a point: the height (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse. From a first point, type altitude 0 to start from the floor.",
             "Leave the direction on auto: Size Ducts finds supply or extract from the terminals the run reaches.",
         ],
         figures: &[("", duct)],

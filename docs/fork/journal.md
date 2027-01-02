@@ -934,3 +934,10 @@ Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenan
   - Pergola : **le métré change**, les poutres en travers sont comptées entre les deux longues ; une profondeur aberrante est refusée avant tout calcul.
   - Propriétés : la couleur des piliers maçonnés se règle.
   - Modifier plusieurs objets à la fois les change tous ou aucun (`Drawing::check_redrawable`, 26 endroits). Une hauteur ou une largeur refusée est redemandée (clôture, portail, pergola, garde-corps, mur-rideau, passerelle, toit).
+  - Pergola : les lames sont dessinées à la largeur qui les fait se toucher une fois fermées (`PergolaParams::blade_width_mm`).
+- **Gaines verticales et en pente** (2 janvier, demandé sur un plan de toiture : « le même outil que pour les goulottes pour les parties verticales avec un choix sur l'angle et le sens choisi à la souris ») :
+  - Dans l'outil Gaine, option **Vertical** après un point : altitude de départ (si le dessin ne la donne pas ; 0 pour partir du sol), hauteur (négative : vers le bas), angle (90 tout droit, ou 10 à 80), puis direction en plan à la souris. La suite se trace à l'altitude atteinte. `DUCTADD` a `rise`, `slope`, `angle`.
+  - Une gaine verticale est une gaine à deux altitudes, longue de 20 mm en plan (`VERTICAL_PLAN_MM`, `DuctParams::is_vertical`) : le plan montre sa section, avec une diagonale si elle monte et deux si elle descend. Une poignée la déplace entière.
+  - Calcul et métré : vraie longueur ; les coudes sont comptés d'après l'angle dans l'espace (**le métré change** pour les gaines déjà en pente : leurs coudes sont maintenant comptés). Au pied et en tête d'une verticale, une gaine se raccorde au bout dont l'altitude est la plus proche. L'IFC l'écrit debout.
+  - Une gaine posée à une autre altitude que le piquage d'une CTA descend ou monte à 45° même si le premier tronçon n'a pas d'altitude : il prend celle du piquage.
+- Collage au clic molette : le filtre ne sert que dans la version web, et garde la réponse tardive du presse-papiers (suite de la relecture officielle).

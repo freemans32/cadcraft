@@ -138,6 +138,16 @@ impl PergolaParams {
         (0..n).map(|k| self.post_mm + room * (k as f64 + 0.5) / n as f64).collect()
     }
 
+    /// How far apart the axes of two blades are, mm.
+    pub fn blade_step_mm(&self) -> f64 {
+        (self.depth_mm - 2.0 * self.post_mm) / self.blade_axes().len() as f64
+    }
+
+    /// The width the blades are made, mm: the one asked, or a little more so that each reaches the next when they are closed.
+    pub fn blade_width_mm(&self) -> f64 {
+        self.blade_mm.max(self.blade_step_mm())
+    }
+
     pub fn count(&self) -> PergolaQuantity {
         let (spans, axes, bays) = (self.blade_spans(), self.blade_axes().len(), self.bays() as f64);
         let across: f64 = spans.iter().map(|(a, b)| b - a).sum();
@@ -171,8 +181,8 @@ impl PergolaParams {
         };
         let (w, d, post) = (self.width_mm, self.depth_mm, self.post_mm);
         let mut pieces = vec![rect((0.0, 0.0), (w, d))];
-        let seen = (self.blade_mm * self.blade_deg.to_radians().cos().abs()).max(BLADE_THICK_MM);
-        let half = seen.min((d - 2.0 * post) / self.blade_axes().len() as f64) / 2.0;
+        let seen = (self.blade_width_mm() * self.blade_deg.to_radians().cos().abs()).max(BLADE_THICK_MM);
+        let half = seen.min(self.blade_step_mm()) / 2.0;
         for (a, b) in self.blade_spans() {
             pieces.push(rect((a, post), (b, d - post)));
             for y in self.blade_axes() {
@@ -249,6 +259,16 @@ impl crate::Drawing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closed_blades_leave_no_gap_whatever_the_depth() {
+        for depth_mm in [3000.0, 3100.0, 3500.0, 3540.0] {
+            let p = PergolaParams { blade_deg: 0.0, ..PergolaParams::new("PG1", 4000.0, depth_mm, HvacUnits::default()) };
+            let axes = p.blade_axes();
+            assert!(axes.windows(2).all(|w| w[1] - w[0] <= p.blade_width_mm() + 1e-6), "{depth_mm}");
+            assert!(p.blade_width_mm() >= p.blade_mm);
+        }
+    }
 
     #[test]
     fn a_wide_pergola_gets_more_posts_and_one_on_the_building_fewer() {

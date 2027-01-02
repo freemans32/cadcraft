@@ -252,7 +252,12 @@ impl crate::Drawing {
             self.regenerate_duct(h, &p)?;
             return Ok(true);
         }
-        let d = to - a.mid(b);
+        // A vertical run has one place in plan: whichever grip is taken, it goes as it is.
+        let (d, index) = match index {
+            0 if p.is_vertical() => (to - a, 1),
+            2 if p.is_vertical() => (to - b, 1),
+            _ => (to - a.mid(b), index),
+        };
         let (na, nb) = match index {
             0 => (to, b),
             1 => (a + d, b + d),

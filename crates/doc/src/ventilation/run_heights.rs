@@ -80,6 +80,17 @@ pub(super) fn off_their_connection(d: &Drawing) -> Vec<(Handle, bool, f64)> {
     given.into_iter().filter(|(k, (e, low))| (own(*k, *e) - low).abs() > 0.5).map(|(k, (e, low))| (runs[k].handle, e, low)).collect()
 }
 
+/// The ducts that give no altitude and are on a connection of an air unit, with the underside, mm, they have from it.
+pub(super) fn from_their_connection(d: &Drawing) -> HashMap<Handle, f64> {
+    let runs = ducts(d, |p| p.altitude_mm().is_none());
+    let on = on_air_units(d, &runs, HvacUnits::of(d).mm_per_unit.max(1e-12), |_, _| USUAL_DUCT_MM);
+    if on.is_empty() {
+        return HashMap::new();
+    }
+    let laid = laid_ducts(d);
+    on.into_iter().filter_map(|(k, ..)| laid.get(&runs[k].handle).map(|low| (runs[k].handle, *low))).collect()
+}
+
 /// The undersides, mm, of all the ducts that give no altitude. Those joined to each other are level: [`ABOVE_CEILING_MM`] over the highest false
 /// ceiling of their storey they go over, else at [`USUAL_DUCT_MM`]. One that would miss the air unit it goes to is on its connection, one that
 /// goes to a ducted unit has its axis on the unit's opening, and the ducts joined to it follow.
