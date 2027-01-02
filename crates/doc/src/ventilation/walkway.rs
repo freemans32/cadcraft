@@ -239,6 +239,10 @@ pub struct WalkBuilt {
     pub joints: Vec<(Vec2, Vec2)>,
     pub floor_m2: f64,
     pub ladders: Vec<(Vec2, Vec2)>,
+    /// What each ladder is and how high it goes up, mm.
+    pub ladder_makes: Vec<(AccessKind, f64)>,
+    /// The sizes and the make of each of its `rails`.
+    pub rail_makes: Vec<(RailSizes, RailStyle)>,
     pub ramps: Vec<Vec<Vec2>>,
     pub feet: Vec<Vec3>,
 }
@@ -251,6 +255,31 @@ pub struct PlacedStair {
     pub style: StairStyle,
     pub angle: f64,
     pub at: Vec3,
+}
+
+/// The height of the floor whose edge is `ring` at `p` inside it: that of its plane, or of its edges when they are not in one.
+fn height_at(ring: &[Vec3], p: Vec2) -> f64 {
+    let first = ring.first().map_or(0.0, |q| q.z);
+    if ring.iter().all(|q| (q.z - first).abs() < 1e-9) {
+        return first;
+    }
+    // Each corner weighs by the angles its two sides are seen under, and by how near it is (the mean value coordinates of `p`).
+    let n = ring.len();
+    let to = |i: usize| ring[i % n].xy() - p;
+    let mut halves = Vec::with_capacity(n);
+    for i in 0..n {
+        let (a, b) = (to(i), to(i + 1));
+        let (r, s) = (a.len(), b.len());
+        let open = r * s + a.dot(b);
+        if open <= 1e-9 * (r * s).max(1.0) {
+            // On the edge itself.
+            return ring[i].z + (ring[(i + 1) % n].z - ring[i].z) * r / (r + s).max(1e-9);
+        }
+        halves.push(a.cross(b) / open);
+    }
+    let weight = |i: usize| (halves[(i + n - 1) % n] + halves[i]) / to(i).len().max(1e-9);
+    let all: f64 = (0..n).map(weight).sum();
+    if all.abs() < 1e-12 { first } else { (0..n).map(|i| weight(i) * ring[i].z).sum::<f64>() / all }
 }
 
 impl WalkParams {
@@ -387,6 +416,20 @@ impl WalkParams {
         Ok(())
     }
 
+    /// Refuses what cannot be built though it can be read: a floor lower than its beams, or brackets with no wall to hold them.
+    pub fn check_held(&self) -> Result<()> {
+        if self.by_outline() && self.support == WalkSupport::Brackets {
+            return Err(invalid(
+                "Wall brackets hold a walkway drawn by its middle line, the wall on its left: a floor drawn by its outline stands on legs or hangs.",
+            ));
+        }
+        let stands = !matches!(self.support, WalkSupport::Ends | WalkSupport::Hangers);
+        if stands && self.under_mm() < 1.0 {
+            return Err(invalid("The floor is too low for its beams and its supports: raise it, take a smaller beam, or rest it on its ends."));
+        }
+        Ok(())
+    }
+
     fn mm(&self, p: Vec2) -> Vec2 {
         p * self.units.mm_per_unit
     }
@@ -460,8 +503,8 @@ impl WalkParams {
         (right.into_iter().chain(left.into_iter().rev()).collect(), names)
     }
 
-    /// The floor's plates and joints. A length that climbs too much for a floor has steps.
-    fn lay_floor(&self, out: &mut WalkBuilt) {
+    /// How its floor and its ramps are filled, and what they are made of.
+    fn floor_make(&self) -> (WorkFill, WorkFinish) {
         let fill = match self.floor {
             WalkFloorKind::Chequer | WalkFloorKind::Wood => WorkFill::Solid,
             _ => WorkFill::Grating { bearing_mm: self.mesh_mm.0, cross_mm: self.mesh_mm.1 },
@@ -471,16 +514,27 @@ impl WalkParams {
             WalkFloorKind::Composite => WorkFinish::Composite,
             _ => self.finish,
         };
+        (fill, finish)
+    }
+
+    /// The floor's plates and joints. A length that climbs too much for a floor has steps.
+    fn lay_floor(&self, out: &mut WalkBuilt) {
+        let (fill, finish) = self.floor_make();
         if self.by_outline() {
             let holes: Vec<Vec<Vec2>> = self.holes.iter().map(|h| h.iter().map(|p| self.mm(*p)).collect()).collect();
             let flat: Vec<Vec2> = out.outline.iter().map(|p| p.xy()).collect();
             let gone: f64 = holes.iter().map(|h| shoelace(h).abs()).sum();
-            out.floor_m2 = (shoelace(&flat).abs() - gone).max(0.0) / 1.0e6;
+            // A floor that slopes is larger than it looks from above.
+            let corner = out.outline[0];
+            let whole = out.outline.windows(2).fold(Vec3::ZERO, |sum, w| sum + (w[0] - corner).cross(w[1] - corner)).len() / 2.0;
+            let seen = shoelace(&flat).abs();
+            out.floor_m2 = (seen - gone).max(0.0) * (whole / seen.max(1.0)).max(1.0) / 1.0e6;
             let way = self.long_way(&flat);
             for (turn, step) in [(0.0, 1000.0_f64.max(self.panel_mm)), (std::f64::consts::FRAC_PI_2, self.panel_mm)] {
                 out.joints.extend(rows(&flat, &holes, way + turn, step));
             }
-            let z = |p: &Vec2| p.to3(self.height_mm);
+            let edge = out.outline.clone();
+            let z = |p: &Vec2| p.to3(height_at(&edge, *p));
             // The bearing bars go along the first side.
             let first = flat
                 .iter()
@@ -564,7 +618,8 @@ impl WalkParams {
             let flat: Vec<Vec2> = out.outline.iter().map(|p| p.xy()).collect();
             let holes: Vec<Vec<Vec2>> = self.holes.iter().map(|h| h.iter().map(|p| self.mm(*p)).collect()).collect();
             let inner = offset_outline(&flat, -b / 2.0);
-            let at = |p: Vec2| p.to3(self.height_mm);
+            let ring = out.outline.clone();
+            let at = |p: Vec2| p.to3(height_at(&ring, p));
             for (a, c) in inner.iter().zip(inner.iter().cycle().skip(1)) {
                 beam(&mut out.frame, at(*a), at(*c));
             }
@@ -587,14 +642,17 @@ impl WalkParams {
             let turn = way;
             let around = legs.len();
             for p in feet.iter().take(MAX_ROWS * 4) {
-                self.support_at(out, *p, self.height_mm - low, turn, (lb, lh));
+                self.support_at(out, *p, (at(*p).z - low, low), turn, (lb, lh));
             }
-            if self.brace && around > 2 && self.height_mm - low > 400.0 {
-                let z = self.height_mm - low;
+            if self.brace && around > 2 {
                 for (a, c) in legs.iter().zip(legs.iter().cycle().skip(1)) {
                     let n = (a.dist(*c) / self.support_mm - 1e-6).ceil().clamp(1.0, MAX_ROWS as f64) as usize;
                     // One bay braced on each side is enough to hold it.
-                    self.cross(&mut out.frame, *a, *a + (*c - *a) * (1.0 / n as f64), (z, z));
+                    let c = *a + (*c - *a) * (1.0 / n as f64);
+                    let high = (at(*a).z - low, at(c).z - low);
+                    if high.0.min(high.1) > 400.0 {
+                        self.cross(&mut out.frame, *a, c, high);
+                    }
                 }
             }
             return;
@@ -662,7 +720,7 @@ impl WalkParams {
                     }
                     _ => {
                         for p in [r, l] {
-                            self.support_at(out, p.xy(), p.z - low, turn, (lb, lh));
+                            self.support_at(out, p.xy(), (p.z - low, low), turn, (lb, lh));
                         }
                         if let Some((r0, l0)) = before.filter(|_| self.brace) {
                             for (p, q) in [(r0, r), (l0, l)] {
@@ -686,15 +744,15 @@ impl WalkParams {
         }
     }
 
-    /// A leg at `p`, `high` mm up to the beam, and its foot; a hanging rod for a platform that hangs.
-    fn support_at(&self, out: &mut WalkBuilt, p: Vec2, high: f64, turn: f64, (wide, deep): (f64, f64)) {
+    /// A leg at `p`, `high` mm up to the beam, and its foot; a hanging rod for a platform that hangs. The floor is `low` mm over the underside of the beam.
+    fn support_at(&self, out: &mut WalkBuilt, p: Vec2, (high, low): (f64, f64), turn: f64, (wide, deep): (f64, f64)) {
         let f = self.finish;
         let square = |half: f64, z: f64| -> Vec<Vec3> {
             [(-half, -half), (half, -half), (half, half), (-half, half)].iter().map(|(x, y)| (p + Vec2::new(*x, *y).rotate(turn)).to3(z)).collect()
         };
         let foot = match self.support {
             WalkSupport::Hangers => {
-                let top = high + self.floor_mm + self.hang_mm;
+                let top = high + low + self.hang_mm;
                 out.frame.bar(p.to3(high), p.to3(top), (14.0, 14.0, true), WorkRole::Leg, f);
                 out.feet.push(p.to3(top));
                 return;
@@ -705,6 +763,9 @@ impl WalkParams {
             WalkSupport::Pads => (300.0, 60.0, WorkFinish::Composite),
             WalkSupport::Ballast => (400.0, 100.0, WorkFinish::Concrete),
         };
+        if high < 1.0 {
+            return;
+        }
         let (side, thick, finish): (f64, f64, WorkFinish) = foot;
         let screw = if self.support == WalkSupport::Adjustable { 80.0_f64.min(high / 2.0) } else { 0.0 };
         out.frame.plate(square(side / 2.0, thick.min(high)), thick.min(high), WorkFill::Solid, WorkRole::Foot, finish);
@@ -760,18 +821,23 @@ impl WalkParams {
                     let far = c + outward * long;
                     let (p, q) = ((c - half).to3(middle.z), (c + half).to3(middle.z));
                     let (r, s) = ((far + half).to3(a.foot_mm), (far - half).to3(a.foot_mm));
-                    let fill = WorkFill::Grating { bearing_mm: self.mesh_mm.0, cross_mm: self.mesh_mm.1 };
-                    let solid = matches!(self.floor, WalkFloorKind::Chequer | WalkFloorKind::Wood);
+                    let (fill, finish) = self.floor_make();
                     // Anticlockwise from above: the outer side is on the right of the edge.
-                    out.frame.plate(vec![q, p, s, r], self.floor_mm, if solid { WorkFill::Solid } else { fill }, WorkRole::Floor, self.finish);
+                    out.frame.plate(vec![q, p, s, r], self.floor_mm, fill, WorkRole::Floor, finish);
                     let sizes = self.rail_sizes(a.stair.rail_height_mm);
-                    let d = Vec3::new(0.0, 0.0, -self.floor_mm - 50.0);
+                    let (deep, wide, _, name) = section(&self.beam).unwrap_or((100.0, 50.0, None, None));
+                    let d = Vec3::new(0.0, 0.0, -self.floor_mm - deep / 2.0);
                     for (on, top, low, flip) in [(a.stair.rail_left, p, s, true), (a.stair.rail_right, q, r, false)] {
                         // Its foot stays over the ground.
-                        let start = Vec3::new(low.x, low.y, (low + d).z.max(a.foot_mm + 50.0));
-                        out.frame.bar(start, top + d, (50.0, 100.0, false), WorkRole::Beam, self.finish);
-                        if on && let Some(w) = rail_work(&[low, top], sizes, &RailStyle { flip, ..self.rail.clone() }, &[]) {
+                        let start = Vec3::new(low.x, low.y, (low + d).z.max(a.foot_mm + deep / 2.0));
+                        out.frame.bar(start, top + d, (wide, deep, false), WorkRole::Beam, self.finish);
+                        if let Some(x) = out.frame.bars.last_mut() {
+                            x.section.clone_from(&name);
+                        }
+                        let style = RailStyle { flip, ..self.rail.clone() };
+                        if on && let Some(w) = rail_work(&[low, top], sizes, &style, &[]) {
                             out.rails.push(w);
+                            out.rail_makes.push((sizes, style));
                         }
                     }
                     out.floor_m2 += width * long.hypot(rise) / 1.0e6;
@@ -798,6 +864,7 @@ impl WalkParams {
             out.frame.bar(l.to3(z), r.to3(z), (25.0, 25.0, true), WorkRole::Ladder, f);
         }
         out.ladders.push((l, r));
+        out.ladder_makes.push((a.kind, top - a.foot_mm));
         if a.kind != AccessKind::CagedLadder {
             return;
         }
@@ -890,6 +957,7 @@ impl WalkParams {
             let style = RailStyle { fill, gap_mm, corner_posts: true, flip: false, ..self.rail.clone() };
             if let Some(w) = rail_work(&ring, self.rail_sizes(height), &style, &openings) {
                 out.rails.push(w);
+                out.rail_makes.push((self.rail_sizes(height), style));
             }
         }
         out
@@ -1007,12 +1075,12 @@ impl WalkParams {
                 ..WorkQuantity::new(object, "Edge plate", self.finish.label())
             });
         }
-        for a in self.accesses.iter().filter(|a| matches!(a.kind, AccessKind::Ladder | AccessKind::CagedLadder)) {
-            let high = format!("{}, {:.2} m", a.kind.label(), (self.height_mm - a.foot_mm) / 1000.0);
+        for (kind, high) in &b.ladder_makes {
+            let high = format!("{}, {:.2} m", kind.label(), high / 1000.0);
             add_quantities(&mut list, vec![WorkQuantity { count: Some(1), ..WorkQuantity::new(object, "Ladder", high) }]);
         }
-        for r in &b.rails {
-            add_quantities(&mut list, r.quantities(object, self.rail_sizes(self.rail_height_mm), &self.rail));
+        for (r, (sizes, style)) in b.rails.iter().zip(&b.rail_makes) {
+            add_quantities(&mut list, r.quantities(object, *sizes, style));
         }
         for s in &b.stairs {
             add_quantities(&mut list, s.built.quantities(object, s.sizes, &s.style));

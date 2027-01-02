@@ -205,7 +205,8 @@ impl StandM {
             let rubber = self.last.kind == StandKind::Rubber;
             Change {
                 kind: Some(self.last.kind),
-                height_mm: (!rubber).then(|| self.height()),
+                // One that was not chosen leaves a unit already over its roof where it is.
+                height_mm: self.last.height_mm.filter(|_| !rubber),
                 block: rubber.then_some(self.last.block),
                 ..Default::default()
             }

@@ -74,6 +74,13 @@ fn settings(cmd: &str, p: &Value, e: &mut ElevatorParams) -> Result<()> {
             *v = n * scale;
         }
     }
+    if e.door_height_mm > e.car_height_mm {
+        if p.get("doorHeight").is_some_and(|v| !v.is_null()) {
+            return Err(bad(cmd, "the door is no higher than the car"));
+        }
+        // A lower car has a lower door.
+        e.door_height_mm = e.car_height_mm;
+    }
     if let Some(n) = number(cmd, p, "stops")? {
         if n.fract() != 0.0 || !(0.0..=1.0e6).contains(&n) {
             return Err(bad(cmd, "`stops` is a whole number"));
@@ -101,6 +108,10 @@ fn usual(s: &Session, load_kg: f64) -> Result<ElevatorParams> {
     let mut e = ElevatorParams::new(&name, load_kg, HvacUnits::of(d));
     if let Some((travel, stops)) = d.storeys_above() {
         (e.travel_mm, e.stops) = (travel, stops);
+        if d.current_level().is_none() {
+            // It is on no level: its height is that of the lowest one it serves.
+            e.elevation_mm = d.levels.iter().map(|l| l.elevation_mm).fold(f64::INFINITY, f64::min);
+        }
     }
     Ok(e)
 }

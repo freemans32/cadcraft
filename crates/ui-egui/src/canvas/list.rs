@@ -94,7 +94,17 @@ pub(super) fn weights(session: &cadcraft_engine::Session, points_per_unit: f64) 
 /// (drawing folders, font folders, the search path) can each change what text looks like. Every
 /// cache of drawn geometry keys on it.
 pub(super) fn font_generation() -> u64 {
+    #[cfg(test)]
+    if let Some(pinned) = PINNED_FONTS.get() {
+        return pinned;
+    }
     cadcraft_fonts::ttf::generation().wrapping_add(cadcraft_fonts::shx::generation() << 32)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The generation a test that counts what is built goes on with, while the tests beside it load fonts.
+    pub(super) static PINNED_FONTS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 pub(super) fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], ctx: &egui::Context) {

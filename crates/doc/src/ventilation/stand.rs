@@ -367,7 +367,9 @@ impl Deck {
             return None;
         }
         let (z, g) = self.terms.iter().map(|(g, c)| (g.dot(p) + c, *g)).min_by(|a, b| a.0.total_cmp(&b.0))?;
-        let turned = block_to_world(&self.insert, g) - block_to_world(&self.insert, Vec2::ZERO);
+        // How far one goes in the block for one unit each way in the drawing: an insert that is scaled flattens its slope or steepens it.
+        let rise = |way: Vec2| super::slab::world_to_block(&self.insert, at + way).map(|q| g.dot(q - p));
+        let turned = Vec2::new(rise(Vec2::new(1.0, 0.0))?, rise(Vec2::new(0.0, 1.0))?);
         Some((self.floor_mm + z, turned * (1.0 / mm_per_unit)))
     }
 }
@@ -511,7 +513,10 @@ impl Drawing {
         }
         stand.high_mm = Some(height_mm);
         let roofs = decks.iter().filter_map(|d| d.at(centre, units.mm_per_unit)).filter(|(z, g)| *z >= floor - BELOW_ZERO_MM && g.len() > 0.01);
-        let Some((z, rise)) = roofs.max_by(|a, b| a.0.total_cmp(&b.0)) else { return Some((stand, None)) };
+        // The highest one that is not over the unit; for a unit still under them all, the lowest.
+        let over = |z: f64| (z - floor - u.low_mm - IN_THE_DECK_MM).max(0.0);
+        let best = roofs.min_by(|a, b| over(a.0).total_cmp(&over(b.0)).then(b.0.total_cmp(&a.0)));
+        let Some((z, rise)) = best else { return Some((stand, None)) };
         // The side of the unit nearest to the way down, and the slope that way.
         let way = |s: Downhill| (place(s.way()) - centre).normalized();
         stand.downhill = Downhill::ALL.into_iter().max_by(|a, b| way(*a).dot(-rise).total_cmp(&way(*b).dot(-rise)))?;

@@ -176,9 +176,14 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], w: &WalkParams, bad: &m
     action
 }
 
+/// A size as it is typed back: to the thousandth of a millimetre, without useless zeros.
+fn plain(v: f64) -> String {
+    format!("{}", (v * 1000.0).round() / 1000.0)
+}
+
 /// Numbers typed one after the other; nothing for none.
 fn list_row(ui: &mut egui::Ui, (label, key): (&str, &str), ids: &[String], v: &[f64], action: &mut Action) {
-    let shown = v.iter().map(|n| format!("{n:.0}")).collect::<Vec<_>>().join(" ");
+    let shown = v.iter().map(|n| plain(*n)).collect::<Vec<_>>().join(" ");
     let mut typed: Action = None;
     elec_text(ui, CMD, label, key, ids, vec![shown], &mut typed);
     let Some((_, said)) = typed else { return };
@@ -201,7 +206,7 @@ fn mesh_row(ui: &mut egui::Ui, ids: &[String], (a, b): (f64, f64), action: &mut 
         }
     });
     let mut typed: Action = None;
-    elec_text(ui, CMD, "Grating mesh (bars x cross bars)", "mesh", ids, vec![format!("{a:.0} x {b:.0}")], &mut typed);
+    elec_text(ui, CMD, "Grating mesh (bars x cross bars)", "mesh", ids, vec![format!("{} x {}", plain(a), plain(b))], &mut typed);
     if let Some((_, said)) = typed {
         *action = set(said["mesh"].as_str().unwrap_or_default());
     }

@@ -1296,6 +1296,7 @@ fn an_edit_is_drawn_without_building_the_whole_drawing_again() {
 #[test]
 fn regen_draws_what_an_erase_made_room_for() {
     use cadcraft_doc::{Block, Common, Drawing, Entity, EntityKind, Handle, Insert, Line, Space};
+    super::list::PINNED_FONTS.set(Some(super::list::font_generation()));
     let mut d = Drawing::new_imperial();
     let line = |i: usize| EntityKind::Line(Line { a: Vec2::new(0.0, i as f64).to3(0.0), b: Vec2::new(9.0, i as f64).to3(0.0) });
     let copy = |block: &str, x: f64| EntityKind::Insert(Insert { block: block.into(), insert: Vec2::new(x, 0.0).to3(0.0), ..Insert::default() });

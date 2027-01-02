@@ -145,7 +145,8 @@ impl StairStyle {
 
     /// The fewest risers its flights and its turning steps need.
     pub fn fewest_risers(&self) -> usize {
-        self.between() + self.turns() + 1
+        // A spiral turns on one tread at least, which is a riser lower than where it arrives.
+        if self.shape == StairShape::Spiral { 2 } else { self.between() + self.turns() + 1 }
     }
 
     /// The risers between the turning steps of its corners.

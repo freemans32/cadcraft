@@ -399,11 +399,15 @@ pub fn rail_work(feet: &[Vec3], sizes: RailSizes, st: &RailStyle, openings: &[Ra
         out.lines.push(line);
     }
     for (a, b, o) in gaps {
-        let i = t.piece_at((a + b) / 2.0);
-        let at = |s: f64, up: f64| t.on(i, s, off(up), up);
         if o.kind == GateKind::Open {
             continue;
         }
+        // Straight from one side of the opening to the other, across a corner if there is one.
+        let (i, j) = (t.piece_at(a + 0.01), t.piece_at(b - 0.01));
+        let at = |s: f64, up: f64| {
+            let (p, q) = (t.on(i, a, off(up), up), t.on(j, b, off(up), up));
+            p + (q - p) * ((s - a) / (b - a))
+        };
         for (p, q, w) in gate_tubes(o.kind, (a, b), sizes, toe) {
             out.work.bar(at(p.0, p.1), at(q.0, q.1), tube(w), R::Gate, f);
         }

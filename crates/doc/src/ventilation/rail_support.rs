@@ -637,13 +637,6 @@ impl crate::Drawing {
         for e in self.model.iter().filter(|e| crate::storey_key(&e.common.xdata) == storey) {
             let Some(run) = self.held_run(e.handle) else { continue };
             let (a, b) = run.ends;
-            let level = match run.low_mm {
-                None => 0,
-                Some((l0, l1)) => match tops.iter().rposition(|t| ((l0 + l1) / 2.0 - t).abs() <= LIES_MM) {
-                    Some(i) => i,
-                    None => continue,
-                },
-            };
             let mut lies = false;
             for (i, x) in p.places().enumerate() {
                 let c = at + along * (x * k);
@@ -655,11 +648,16 @@ impl crate::Drawing {
                 }
                 let t = (c - a).dot(along) / run_on;
                 let off = (a + d * t - c).dot(across).abs();
-                if (-1e-9..=1.0 + 1e-9).contains(&t) && off <= p.span_mm / 2.0 * k {
-                    lies = true;
-                    if let Some(kg) = run.kg_m {
-                        loads[i][level] += kg * p.spacing_mm / 1000.0;
-                    }
+                if !(-1e-9..=1.0 + 1e-9).contains(&t) || off > p.span_mm / 2.0 * k {
+                    continue;
+                }
+                // The level it lies on there: a run that slopes may go from one to the next.
+                let level = run.low_mm.map_or(Some(0), |(l0, l1)| tops.iter().rposition(|top| (l0 + (l1 - l0) * t - top).abs() <= LIES_MM));
+                let Some(level) = level else { continue };
+                lies = true;
+                if let Some(kg) = run.kg_m {
+                    // A run askew is longer between two supports than they are apart.
+                    loads[i][level] += kg * p.spacing_mm / 1000.0 * d.len() / run_on.abs();
                 }
             }
             if lies {
