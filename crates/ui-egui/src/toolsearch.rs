@@ -86,17 +86,21 @@ fn entry(label: String, english: &str, pick: Pick) -> Entry {
     Entry { words: fold(&words), label, pick }
 }
 
-/// Everything that can be searched for, the library elements first: they are what is asked for by name.
+/// Everything that can be searched for, the library elements first: they are what is asked for by name. Those that would read the same say where they are.
 pub fn entries() -> Vec<Entry> {
     let t = |s: &str| crate::i18n::t(s).to_string();
     let mut v = Vec::new();
+    // Where the entries from one place to the next are found in the interface.
+    let mut places: Vec<(usize, String)> = Vec::new();
     for k in SanitaryKind::ALL {
         let en = crate::palettes::plumbing::sanitary_kind_label(k);
         v.push(entry(t(en), en, Pick::Fixture(k)));
     }
+    places.push((v.len(), t("Plumbing")));
     for k in DeviceKind::ALL {
         v.push(entry(t(k.name()), k.name(), Pick::Device(k)));
     }
+    places.push((v.len(), t("Electricity")));
     for (k, en) in [
         (TerminalKind::SquareCeiling, "Square diffuser"),
         (TerminalKind::Round, "Round diffuser"),
@@ -115,14 +119,29 @@ pub fn entries() -> Vec<Entry> {
         let label = if french { m.name_fr } else { m.name };
         v.push(entry(label.to_string(), m.name, Pick::Part(m.name.to_string())));
     }
+    places.push((v.len(), t("HVAC")));
     for m in cadcraft_doc::furniture_models() {
         v.push(entry(t(m.label), m.label, Pick::Furniture(m.id)));
     }
+    places.push((v.len(), t("Furniture")));
     let commands = cadcraft_engine::command_specs().iter().map(|c| (c.id, c.label, c.menu));
     let ui = crate::menus::UI_COMMANDS.iter().map(|(id, label, menu, _)| (*id, *label, *menu));
     for (id, label, menu) in commands.chain(ui) {
         if !menu.is_empty() && id != "ui.toolsearch" {
             v.push(entry(t(label), &format!("{label} {id}"), Pick::Command(id)));
+            let path: Vec<&str> = menu[..menu.len() - 1].iter().map(|m| crate::i18n::menu(m)).collect();
+            places.push((v.len(), path.join(" › ")));
+        }
+    }
+    let mut times = std::collections::HashMap::new();
+    for e in &v {
+        *times.entry(fold(&e.label)).or_insert(0) += 1;
+    }
+    for (i, e) in v.iter_mut().enumerate() {
+        if times.get(&fold(&e.label)).is_some_and(|n| *n > 1)
+            && let Some((_, place)) = places.get(places.partition_point(|(end, _)| *end <= i))
+        {
+            e.label = format!("{} ({place})", e.label);
         }
     }
     v
@@ -313,6 +332,20 @@ mod tests {
         assert!(water("cumulus") && water("Chauffe-Eau") && water("water heat"));
         assert!(!matches(&all, "evier").is_empty());
         assert!(matches(&all, "zzzz").is_empty() && matches(&all, "  ").is_empty());
+    }
+
+    /// Two lines of the list never read the same, or there is no telling which is which.
+    #[test]
+    fn no_two_tools_have_the_same_name() {
+        for language in ["en", "fr"] {
+            let all = crate::i18n::with_language(language, entries);
+            let mut seen = std::collections::HashMap::new();
+            let twice: Vec<String> = all
+                .iter()
+                .filter_map(|e| seen.insert(fold(&e.label), &e.pick).map(|first| format!("{}: {first:?}, {:?}", e.label, e.pick)))
+                .collect();
+            assert!(twice.is_empty(), "{language}: {twice:#?}");
+        }
     }
 
     #[test]

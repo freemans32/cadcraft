@@ -604,7 +604,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
             }
         }
         // In the order they are drawn: the riser, the ducts, the height zones, then terminals are connected, ducts sized and crossings settled.
-        if row_tip(ui, crate::i18n::t("Riser"), crate::i18n::t("Draw the outline of the shaft where the air goes up or down. Type the flow that comes from the other floors on it; sizing gives it its section."), Some("Riser"), false, thumbs::paint_riser) {
+        if row_tip(ui, crate::i18n::t("Duct Riser"), crate::i18n::t("Draw the outline of the shaft where the air goes up or down. Type the flow that comes from the other floors on it; sizing gives it its section."), Some("Duct Riser"), false, thumbs::paint_riser) {
             start = Some("riseradd");
         }
         if row_tip(ui, crate::i18n::t("Duct"), crate::i18n::t("Click the points of a run (one duct per segment), seen from above. Leave the direction on auto: sizing finds supply or extract from the terminals the run reaches."), Some("Duct"), false, thumbs::paint_duct) {

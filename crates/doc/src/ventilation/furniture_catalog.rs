@@ -406,7 +406,7 @@ pub(super) const MODELS: &[FurnitureModel] = &[
     },
     FurnitureModel {
         id: "wallUnit",
-        label: "Wall unit",
+        label: "Wall cupboard",
         group: "Kitchen",
         width_mm: 600.0,
         depth_mm: 350.0,
@@ -416,7 +416,7 @@ pub(super) const MODELS: &[FurnitureModel] = &[
     },
     FurnitureModel {
         id: "tallUnit",
-        label: "Tall unit",
+        label: "Tall kitchen unit",
         group: "Kitchen",
         width_mm: 600.0,
         depth_mm: 600.0,
