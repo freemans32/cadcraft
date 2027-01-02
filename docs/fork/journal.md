@@ -928,3 +928,9 @@ Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenan
 - **Portail dans une clôture** : il se voit sur la clôture avant le clic (`Drawing::gate_in_fence`), et la clôture sélectionnée a trois poignées par portail (glisser, largeur, côté d'ouverture), après celles de ses points (`FenceParams::drag_gate`).
 - **Noms en double** : la colonne de CVC s'appelle « Colonne de gaines », le meuble de cuisine « Colonne de cuisine » et le meuble mural « Meuble haut ». Dans la recherche d'outils, deux lignes qui auraient le même nom disent leur menu : « Copier (Édition) », « Copier (Modifier) » ; un test refuse deux lignes identiques.
 - **Clic molette** : un vrai Ctrl+V, ou la réponse à la commande Coller, n'est plus ignoré juste après un clic molette ; le collage parasite du clic l'est toujours (repris de `pr/middle-click-paste`).
+- **Relecture des clôtures, portails et pergolas** (13 remarques d'une relecture automatique, toutes vérifiées et fondées) :
+  - Clôture : deux portails ne peuvent plus empiéter l'un sur l'autre (une clôture déjà enregistrée ainsi reste une clôture) ; un premier ou un dernier côté très court garde son poteau ; les piliers d'un portail en pente sont comptés à leur vraie longueur.
+  - Portail : des vantaux plus étroits que leur cadre sont refusés ; un portail mis à l'échelle ne tourne plus quand sa poignée est refusée ; l'image du portail autoportant montre toute sa queue.
+  - Pergola : **le métré change**, les poutres en travers sont comptées entre les deux longues ; une profondeur aberrante est refusée avant tout calcul.
+  - Propriétés : la couleur des piliers maçonnés se règle.
+  - Modifier plusieurs objets à la fois les change tous ou aucun (`Drawing::check_redrawable`, 26 endroits). Une hauteur ou une largeur refusée est redemandée (clôture, portail, pergola, garde-corps, mur-rideau, passerelle, toit).

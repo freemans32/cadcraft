@@ -407,6 +407,7 @@ fn run_structedit(s: &mut Session, p: &Value) -> Result<Value> {
         o.validate().map_err(doc_err)?;
         next.push((*h, o));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, o) in &next {
         // A beam changing section changes its cut ends: they are found again below.

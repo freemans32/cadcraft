@@ -229,6 +229,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         c.validate().map_err(doc_err)?;
         next.push((h, c));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let doc = s.doc_mut()?;
     for (h, c) in &next {
         doc.regenerate_control(*h, c).map_err(doc_err)?;

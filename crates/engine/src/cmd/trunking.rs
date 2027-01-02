@@ -265,6 +265,7 @@ fn run_trunkingedit(s: &mut Session, p: &Value) -> Result<Value> {
             .collect();
         next.extend(others);
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, tp) in &next {
         d.regenerate_trunking(*h, tp).map_err(doc_err)?;

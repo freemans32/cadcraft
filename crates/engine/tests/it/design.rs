@@ -1111,6 +1111,83 @@ fn a_gate_is_seen_on_a_fence_before_the_click_then_moved_by_its_grips() {
     assert!(s.preview(Vec2::new(6000.0, 14000.0)).is_empty());
 }
 
+/// An edit of several objects changes them all or none: one that was scaled cannot be redrawn. Its grip does not turn it either.
+#[test]
+fn an_edit_that_one_object_refuses_changes_none() {
+    let mut s = metric();
+    let scale = |s: &mut Session, h| {
+        s.doc_mut()
+            .unwrap()
+            .modify_entity(h, |e| {
+                if let cadcraft_doc::EntityKind::Insert(i) = &mut e.kind {
+                    (i.scale.x, i.scale.y) = (2.0, 2.0);
+                }
+            })
+            .unwrap();
+    };
+    for (add, edit) in [
+        (json!(["fenceadd", {"points": [[0, 0], [9000, 0]]}]), json!(["fenceedit", {"height": 1111}])),
+        (json!(["gateadd", {"points": [[0, 3000], [3000, 3000]]}]), json!(["gateedit", {"height": 1111}])),
+        (json!(["pergolaadd", {"at": [0, 6000], "width": 4000, "depth": 3000}]), json!(["pergolaedit", {"height": 2222}])),
+        (json!(["railadd", {"points": [[0, 12000], [5000, 12000]]}]), json!(["designedit", {"height": 999}])),
+    ] {
+        let id = edit[0].as_str().unwrap().to_string();
+        let mut new = || hd(&s.execute(add[0].as_str().unwrap(), &add[1]).unwrap()["handle"]);
+        let (a, b) = (new(), new());
+        scale(&mut s, b);
+        let xdata = |s: &Session| s.doc().unwrap().entity(a).unwrap().common.xdata.clone();
+        let before = xdata(&s);
+        let mut p = edit[1].clone();
+        p["handles"] = json!([a.hex(), b.hex()]);
+        assert!(s.execute(&id, &p).is_err() && xdata(&s) == before, "{id}");
+        p["handles"] = json!([a.hex()]);
+        s.execute(&id, &p).unwrap();
+        assert!(xdata(&s) != before, "{id}");
+        if id == "gateedit" {
+            let place = |s: &Session| match &s.doc().unwrap().entity(b).unwrap().kind {
+                cadcraft_doc::EntityKind::Insert(i) => i.rotation,
+                _ => f64::NAN,
+            };
+            let was = place(&s);
+            let _ = s.grip_edit(b, 1, Vec2::new(0.0, 6000.0), cadcraft_engine::grips::GripMode::Stretch);
+            assert_eq!(place(&s), was);
+        }
+    }
+}
+
+/// A value that is refused is asked again, and a point far away is refused before anything is counted.
+#[test]
+fn a_refused_value_is_asked_again() {
+    for (id, option, bad, good) in [
+        ("fenceadd", "height", "299", "1500"),
+        ("gateadd", "width", "5", "2000"),
+        ("gateadd", "height", "5", "1500"),
+        ("pergolaadd", "height", "1000", "2600"),
+        ("railadd", "height", "5", "1100"),
+        ("curtainadd", "height", "5", "3200"),
+        ("walkwayadd", "height", "-5", "900"),
+        ("roofadd", "overhang", "-5", "400"),
+    ] {
+        let mut s = metric();
+        s.cmdline(id).unwrap();
+        let first = s.prompt_text();
+        s.cmdline(option).unwrap();
+        let asked = s.prompt_text();
+        assert_ne!(first, asked, "{id} {option}");
+        s.cmdline(bad).unwrap();
+        assert_eq!(s.prompt_text(), asked, "{id} {option}");
+        s.cmdline(good).unwrap();
+        assert_ne!(s.prompt_text(), asked, "{id} {option}");
+    }
+    let mut s = metric();
+    for t in ["pergolaadd", "0,0", "4000,0", "0,1000000000000"] {
+        s.cmdline(t).unwrap();
+    }
+    assert!(s.prompting() && s.doc().unwrap().model.iter().next().is_none());
+    s.cmdline("0,3000").unwrap();
+    assert!(!s.prompting() && s.doc().unwrap().model.iter().count() == 1);
+}
+
 /// What a window sets is what is drawn next by hand, and what cannot be is refused and changes nothing.
 #[test]
 fn the_other_tools_draw_what_was_set_up() {

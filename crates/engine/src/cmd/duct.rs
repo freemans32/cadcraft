@@ -200,9 +200,9 @@ fn duct_air_param(cmd: &str, p: &Value) -> Result<Option<Option<AirDirection>>> 
 
 fn ahu_kind_param(cmd: &str, p: &Value) -> Result<Option<AhuKind>> {
     match str_param(p, "type") {
-        Some(t) => {
-            AhuKind::parse(t).map(Some).ok_or_else(|| bad(cmd, "`type` must be doubleFlow, supplyUnit, extractUnit, vmcBox, stackedDoubleFlow, roofFan or ductFan"))
-        }
+        Some(t) => AhuKind::parse(t)
+            .map(Some)
+            .ok_or_else(|| bad(cmd, "`type` must be doubleFlow, supplyUnit, extractUnit, vmcBox, stackedDoubleFlow, roofFan or ductFan")),
         None => Ok(None),
     }
 }
@@ -512,6 +512,7 @@ fn run_ahuedit(s: &mut Session, p: &Value) -> Result<Value> {
         a.validate().map_err(doc_err)?;
         next.push((*h, a));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, a) in &next {
         d.regenerate_ahu(*h, a).map_err(doc_err)?;
@@ -1355,6 +1356,7 @@ pub(super) fn run_ductedit(s: &mut Session, p: &Value) -> Result<Value> {
             .collect();
         next.extend(others);
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, dp) in &next {
         d.regenerate_duct(*h, dp).map_err(doc_err)?;

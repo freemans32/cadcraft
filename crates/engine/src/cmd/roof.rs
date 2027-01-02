@@ -308,7 +308,10 @@ impl Interactive for RoofAddM {
             (Ask::Kind, Input::Text(t) | Input::Keyword(t)) => {
                 match RoofKind::parse(t) {
                     Some(k) => self.last.roof_kind = k,
-                    None => s.echo("Choose Shed, Gable or Hip."),
+                    None => {
+                        s.echo("Choose Shed, Gable or Hip.");
+                        return Ok(Step::Continue);
+                    }
                 }
                 self.ask = Ask::Point;
                 return Ok(Step::Continue);
@@ -316,7 +319,10 @@ impl Interactive for RoofAddM {
             (Ask::Pitch, Input::Text(t) | Input::Keyword(t)) => {
                 match self.last.roof_pitch_unit.read(t).filter(|v| (1.0..=80.0).contains(&v.0)) {
                     Some(v) => (self.last.roof_pitch_deg, self.last.roof_pitch_unit) = v,
-                    None => s.echo("Requires a pitch of 1 to 80° (1.75 to 567 %)."),
+                    None => {
+                        s.echo("Requires a pitch of 1 to 80° (1.75 to 567 %).");
+                        return Ok(Step::Continue);
+                    }
                 }
                 self.ask = Ask::Point;
                 return Ok(Step::Continue);
@@ -324,7 +330,10 @@ impl Interactive for RoofAddM {
             (Ask::Overhang, Input::Text(t) | Input::Keyword(t)) => {
                 match parse_number(t).filter(|v| (0.0..=cadcraft_doc::MAX_OVERHANG_MM).contains(v)) {
                     Some(v) => self.last.roof_overhang_mm = v,
-                    None => s.echo("Requires an overhang of 0 to 5000 mm."),
+                    None => {
+                        s.echo("Requires an overhang of 0 to 5000 mm.");
+                        return Ok(Step::Continue);
+                    }
                 }
                 self.ask = Ask::Point;
                 return Ok(Step::Continue);

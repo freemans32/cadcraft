@@ -8,162 +8,172 @@
 
 mod accessory;
 mod addresses;
+mod arch_takeoff;
 mod cable_tray;
 mod cable_types;
+mod ceiling_build;
 mod ceiling_rooms;
+mod circuit;
 mod circuit_legend;
+mod clash;
+mod cold_parts;
+mod cold_room;
+mod cold_units;
 mod control;
 mod control_report;
 mod control_schema;
 mod convention;
-mod cold_parts;
-mod cold_room;
-mod cold_units;
 mod cool_load;
 mod crossing;
 mod curtain;
-mod fence;
-mod gate;
-mod pergola;
-mod ceiling_build;
 mod design;
-mod elevator;
-mod iso_view;
-mod sprinkler;
 mod distribute;
 mod duct;
-mod duct_sizing;
 mod duct_noise;
+mod duct_pieces;
+mod duct_sizing;
 mod elbows;
 mod elec;
 mod elec_circuits;
 mod elec_report;
+mod elevator;
 mod emergency;
 mod equipment;
 mod equipment_import;
 mod fan_coil;
+mod fence;
 mod floor_layout;
 mod floor_loop;
 mod floor_path;
-mod furniture;
-mod furniture_catalog;
+mod framing;
 mod france;
 mod france_outlines;
-mod framing;
+mod furniture;
+mod furniture_catalog;
+mod gate;
 mod ground_floor;
 mod heat_load;
 mod heat_report;
+mod heaters;
+mod iso_view;
 mod label_grip;
 mod labels;
+mod library;
 mod metalwork;
 mod model_names;
-mod library;
 mod network;
 mod network_legend;
 mod outdoor_units;
 mod outline_grips;
 mod part;
 mod part_library;
+mod pergola;
+mod phase;
 mod pipe;
 mod pipe_fittings;
-mod circuit;
 mod pipe_network;
 mod pipe_network_names;
 mod pipe_networks;
 mod pipe_riser;
-mod heaters;
-mod radiators;
-mod regulators;
-mod refrigerant;
-mod refrigerant_charge;
-mod riser;
+mod placed;
+mod plan_check;
 mod pv;
 mod pv_check;
 mod pv_report;
+mod radiators;
+mod rail_support;
+mod railing;
+mod refrigerant;
+mod refrigerant_charge;
+mod regulators;
+mod riser;
 mod roof;
 mod roof_edge;
-mod schedule;
+mod room_names;
+mod run_clashes;
+mod run_heights;
+mod run_route;
 mod sanitary;
+mod schedule;
+mod sheet_set;
 mod single_line;
-mod railing;
 mod slab;
 mod slab_joists;
-mod stairwork;
-mod walkway;
-#[cfg(test)]
-mod walkway_tests;
 mod slab_style;
 mod slab_top;
-mod placed;
-mod room_names;
 mod space;
+mod sprinkler;
+mod stairwork;
 mod stand;
 mod structure;
-mod rail_support;
 mod supports;
 mod takeoff;
 mod takeoff_cost;
 mod terminal;
 mod terminal_neck;
-mod duct_pieces;
-mod sheet_set;
 mod titleblock;
 mod trunking;
 mod upright;
-pub(crate) mod xdata;
-mod arch_takeoff;
-mod phase;
-mod plan_check;
-mod clash;
-mod xlsx;
-mod run_clashes;
-mod run_route;
-mod run_heights;
+mod walkway;
+#[cfg(test)]
+mod walkway_tests;
 mod wall_holes;
+pub(crate) mod xdata;
+mod xlsx;
 mod zone;
 
-pub use cadcraft_hvac::{FloorBuild, Glycol, GlycolKind, RoomUse};
 pub use accessory::*;
 pub use addresses::*;
+pub use arch_takeoff::*;
 pub use cable_tray::*;
 pub use cable_types::*;
+pub use cadcraft_hvac::{FloorBuild, Glycol, GlycolKind, RoomUse};
+pub use ceiling_build::*;
+pub use circuit::{CircuitPump, WaterCircuit};
 pub use circuit_legend::*;
+pub use clash::*;
+pub use cold_parts::{LaidPanels, PANEL_PARTS, PanelLayout, PanelPart};
+pub use cold_room::*;
 pub use control::*;
 pub use control_report::*;
 pub use control_schema::*;
 pub use convention::*;
-pub use cold_parts::{LaidPanels, PANEL_PARTS, PanelLayout, PanelPart};
-pub use cold_room::*;
 pub use cool_load::*;
 pub use crossing::DuctCrossing;
 pub use curtain::*;
-pub use fence::*;
-pub use gate::*;
-pub use pergola::*;
 pub use design::*;
-pub use elevator::*;
-pub use iso_view::{ISO_VIEW_APP, ISO_VIEW_LAYER, IsoViewParams, IsoViewSummary, iso_view_of};
-pub use sprinkler::{FireHazard, SprinklerReport, SprinklerRule, SprinklerSpots};
 pub use distribute::{Distribution, MAX_DISTRIBUTED, distribute_in_polygon};
+pub use duct::*;
 use duct_noise::check_noise;
 pub use duct_noise::{DuctNoise, MAX_NOISE_DB, NoiseAsk, RoomNoise, TerminalNoise};
-pub use duct::*;
+pub use duct_pieces::*;
+pub use duct_sizing::{DWELLING_MIN_DUCT_MM, DuctSizing, TERTIARY_MIN_DUCT_MM};
 pub use elec::*;
 pub use elec_circuits::*;
 pub use elec_report::*;
+pub use elevator::*;
 pub use emergency::EmergencyReport;
 pub use equipment::*;
+pub use equipment_import::{
+    CatalogueColumns, CatalogueField, CatalogueOptions, CatalogueRead, MAX_CATALOGUE_CELL, MAX_CATALOGUE_COLUMNS, MAX_CATALOGUE_ROWS, RefusedRow,
+    read_equipment_catalogue,
+};
 pub use fan_coil::WaterCoil;
-pub use model_names::{MODEL_FAMILIES, MODEL_WORDS, model_name_with};
+pub use fence::*;
 pub use floor_layout::{FloorAsk, FloorManifold, FloorPlan, FloorRoom, FloorState, FloorTrouble};
 pub use floor_loop::*;
-pub use furniture::*;
+pub use framing::*;
 pub use france::*;
+pub use furniture::*;
+pub use gate::*;
 pub use ground_floor::FloorOver;
 pub use heat_load::*;
 pub use heat_report::heat_report;
+pub use iso_view::{ISO_VIEW_APP, ISO_VIEW_LAYER, IsoViewParams, IsoViewSummary, iso_view_of};
 pub use label_grip::ventilation_labelled;
 pub use library::standard_air_terminal_models;
+pub use metalwork::{Metalwork, WorkBar, WorkFill, WorkFinish, WorkPlate, WorkQuantity, WorkRole};
+pub use model_names::{MODEL_FAMILIES, MODEL_WORDS, model_name_with};
 pub use network::{DEFAULT_MARGIN_MM, DuctNetwork, FLEX_ROUGHNESS_MM, MAX_DUCTS};
 pub use network_legend::*;
 pub use outline_grips::outlined;
@@ -172,64 +182,57 @@ pub use part_library::{
     MAX_USER_PART_MODELS, PartEntry, PartModel, PartTemplate, branch_box_outlet_counts, branch_box_with_outlets, short_part_name,
     standard_part_model_named, standard_part_models, tag_prefix as part_tag_prefix,
 };
+pub use pergola::*;
+pub use phase::*;
 pub use pipe::*;
 pub use pipe_fittings::{MAX_FITTING_PIPES, PipeFitting, PipeFittingKind};
-pub use circuit::{CircuitPump, WaterCircuit};
 pub use pipe_network::{MAX_PIPES as MAX_PIPE_RUNS, PathFitting, PipeNetworkReport, PipeResult, PipeSizingParams, PlumbingLoad};
 pub use pipe_network_names::NetworkSummary;
 pub use pipe_networks::*;
 pub use pipe_riser::*;
-pub use radiators::{PanelType, RadiatorAsk, RadiatorFit, RadiatorRoom, RadiatorSide, RadiatorSpot, RadiatorState};
-pub use refrigerant::{OutletReport, PartReport, RefrigerantNetwork, RefrigerantReport};
-pub use refrigerant_charge::{ChargeReport, ChargeRoom, practical_limit_kg_m3};
-pub use riser::*;
+pub use plan_check::*;
 pub use pv::*;
 pub use pv_check::*;
 pub use pv_report::*;
+pub use radiators::{PanelType, RadiatorAsk, RadiatorFit, RadiatorRoom, RadiatorSide, RadiatorSpot, RadiatorState};
+pub use rail_support::*;
+pub use railing::*;
+pub use refrigerant::{OutletReport, PartReport, RefrigerantNetwork, RefrigerantReport};
+pub use refrigerant_charge::{ChargeReport, ChargeRoom, practical_limit_kg_m3};
+pub use riser::*;
 pub use roof::*;
 pub(crate) use roof_edge::cut_by;
-pub use ceiling_build::*;
 pub use roof_edge::*;
-pub use schedule::*;
+pub use room_names::*;
+pub use run_clashes::{ClashKind, MAX_RUN_CLASHES, RunClash, RunClashes};
+pub use run_heights::{
+    ABOVE_CEILING_MM, Hung, USUAL_ALTITUDE_MM, USUAL_DUCT_MM, drain_rises, equipment_low, hung_at, laid_ducts, section as duct_section,
+    usual_duct_low,
+};
+pub use run_route::{Route, RouteAsk};
 pub use sanitary::*;
+pub use schedule::*;
+pub use sheet_set::*;
 pub use single_line::*;
-pub use metalwork::{Metalwork, WorkBar, WorkFill, WorkFinish, WorkPlate, WorkQuantity, WorkRole};
-pub use railing::*;
-pub use framing::*;
 pub use slab::*;
 pub use slab_joists::*;
-pub use stairwork::*;
-pub use walkway::*;
 pub use slab_style::*;
 pub use slab_top::{SLAB_TOP, floor_coverings, set_floor_covering};
-pub use room_names::*;
 pub use space::*;
+pub use sprinkler::{FireHazard, SprinklerReport, SprinklerRule, SprinklerSpots};
+pub use stairwork::*;
 pub use stand::*;
 pub use structure::*;
-pub use rail_support::*;
 pub use supports::*;
 pub use takeoff::*;
 pub use takeoff_cost::*;
-pub use duct_sizing::{DWELLING_MIN_DUCT_MM, DuctSizing, TERTIARY_MIN_DUCT_MM};
 pub use terminal::*;
 pub use terminal_neck::{NeckMismatch, USUAL_NECKS_MM};
-pub use duct_pieces::*;
-pub use sheet_set::*;
 pub use titleblock::*;
 pub use trunking::*;
-pub use arch_takeoff::*;
-pub use phase::*;
-pub use plan_check::*;
-pub use clash::*;
-pub use equipment_import::{
-    CatalogueColumns, CatalogueField, CatalogueOptions, CatalogueRead, MAX_CATALOGUE_CELL, MAX_CATALOGUE_COLUMNS, MAX_CATALOGUE_ROWS, RefusedRow,
-    read_equipment_catalogue,
-};
-pub use xlsx::{SheetCell, Workbook, Words, in_english, stored_zip};
-pub use run_clashes::{ClashKind, MAX_RUN_CLASHES, RunClash, RunClashes};
-pub use run_route::{Route, RouteAsk};
-pub use run_heights::{ABOVE_CEILING_MM, Hung, USUAL_ALTITUDE_MM, USUAL_DUCT_MM, drain_rises, equipment_low, hung_at, laid_ducts, section as duct_section, usual_duct_low};
+pub use walkway::*;
 pub use wall_holes::{MAX_WALL_HOLES, WALL_HOLE_APP, WALL_HOLE_LAYER, WallHoleAsk, WallHoleParams, WallHoles, wall_hole_of};
+pub use xlsx::{SheetCell, Words, Workbook, in_english, stored_zip};
 pub use zone::*;
 
 use cadcraft_geom::{Vec2, Vec3};
@@ -460,12 +463,7 @@ impl crate::Drawing {
     /// data `xdata`: a new block, the old one removed when nothing else refers to it. A scaled
     /// or arrayed reference is refused: its drawn size would no longer match its data.
     pub(crate) fn regenerate_hvac(&mut self, h: crate::Handle, pieces: Vec<HvacPiece>, xdata: Vec<crate::RawTag>) -> crate::Result<()> {
-        let e = self.entity(h).ok_or(DocError::NoEntity(h))?;
-        let crate::EntityKind::Insert(i) = &e.kind else { return Err(invalid("The object is not a block reference.")) };
-        let unit = |s: f64| (s - 1.0).abs() <= 1e-9;
-        if !(unit(i.scale.x) && unit(i.scale.y) && i.cols <= 1 && i.rows <= 1) {
-            return Err(invalid("The object was scaled or arrayed: it can't be regenerated."));
-        }
+        let (e, i) = self.redrawable(h)?;
         let old = i.block.clone();
         // The pieces that took the colour given to the object keep taking it: those on the layer they were on (the object's own, even when
         // the object has been moved to another layer since), else those on the object's layer.
@@ -482,6 +480,22 @@ impl crate::Drawing {
         })?;
         self.drop_unreferenced_hvac_block(&old);
         Ok(())
+    }
+
+    /// Object `h` and its block reference, when it can be redrawn.
+    fn redrawable(&self, h: crate::Handle) -> crate::Result<(&crate::Entity, &crate::Insert)> {
+        let e = self.entity(h).ok_or(DocError::NoEntity(h))?;
+        let crate::EntityKind::Insert(i) = &e.kind else { return Err(invalid("The object is not a block reference.")) };
+        let unit = |s: f64| (s - 1.0).abs() <= 1e-9;
+        if !(unit(i.scale.x) && unit(i.scale.y) && i.cols <= 1 && i.rows <= 1) {
+            return Err(invalid("The object was scaled or arrayed: it can't be regenerated."));
+        }
+        Ok((e, i))
+    }
+
+    /// Refuses `handles` when one of them cannot be redrawn, before any is: an edit changes them all or none.
+    pub fn check_redrawable(&self, handles: impl IntoIterator<Item = crate::Handle>) -> crate::Result<()> {
+        handles.into_iter().try_for_each(|h| self.redrawable(h).map(|_| ()))
     }
 
     /// Runs `f`, which redraws many objects: the blocks they leave are looked for once at the end, not over the whole drawing for each.

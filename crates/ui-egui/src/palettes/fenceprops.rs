@@ -47,9 +47,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FenceParams, bad: &
 
     group(ui, "Posts");
     pick_row(ui, (CMD, "Kind of posts", "posts"), ids, f.post.label(), FencePostKind::ALL, a);
-    if f.post != FencePostKind::Masonry {
-        colour_row(ui, (CMD, "Colour of the posts", "postColour"), ids, &f.post_colour, a);
-    }
+    colour_row(ui, (CMD, "Colour of the posts", "postColour"), ids, &f.post_colour, a);
     number(ui, ("Post (mm)", "post"), f.post_mm, a);
     number(ui, ("Widest spacing (mm)", "spacing"), f.spacing_mm, a);
     tick_row(ui, (CMD, "Cap on the posts", "cap"), ids, f.cap, a);

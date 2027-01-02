@@ -347,7 +347,10 @@ impl Interactive for RailAddM {
                 if let Input::Text(t) | Input::Keyword(t) = &i {
                     match parse_number(t).filter(|v| (300.0..=3000.0).contains(v)) {
                         Some(v) => self.last.rail.height_mm = v,
-                        None => s.echo("Requires a height of 300 to 3000 mm."),
+                        None => {
+                            s.echo("Requires a height of 300 to 3000 mm.");
+                            return Ok(Step::Continue);
+                        }
                     }
                 }
                 self.ask = RailAsk::Point;
@@ -451,7 +454,10 @@ impl Interactive for OpeningM {
             (OpeningAsk::Width, _) => {
                 match text.as_deref().and_then(parse_number).filter(|v| (100.0..=20_000.0).contains(v)) {
                     Some(v) => self.width_mm = v,
-                    None if text.is_some() => s.echo("Requires a number of millimetres."),
+                    None if text.is_some() => {
+                        s.echo("Requires a number of millimetres.");
+                        return Ok(Step::Continue);
+                    }
                     None => {}
                 }
                 self.ask = OpeningAsk::Point;

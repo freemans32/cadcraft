@@ -153,6 +153,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         apply(CMD, p, &mut f)?;
         next.push((*h, f));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, f) in &next {
         d.regenerate_furniture(*h, f).map_err(doc_err)?;
@@ -191,7 +192,12 @@ impl FurnitureAddM {
         FurnitureAddM { last: s.last_used.furniture.clone(), ask: Ask::Place, anchor: super::Anchor::BACK }
     }
     fn settings(&self, s: &mut Session) {
-        s.echo(format!("Current settings: Type = {}, Rotation = {}, Mirror = {}", self.last.model, self.last.rotation_deg, if self.last.mirrored { "yes" } else { "no" }));
+        s.echo(format!(
+            "Current settings: Type = {}, Rotation = {}, Mirror = {}",
+            self.last.model,
+            self.last.rotation_deg,
+            if self.last.mirrored { "yes" } else { "no" }
+        ));
     }
     /// Where the piece's origin is when the cursor holds its anchor at `at`.
     fn origin(&self, f: &FurnitureParams, at: Vec2, rotation: f64) -> Vec2 {

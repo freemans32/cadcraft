@@ -224,6 +224,7 @@ fn run_gateedit(s: &mut Session, p: &Value) -> Result<Value> {
     }
     warnings.sort_unstable();
     warnings.dedup();
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, n) in &next {
         match n {
@@ -306,7 +307,8 @@ impl GateAddM {
         s.doc().ok()?.gate_in_fence(h, along, &self.for_fence())
     }
 
-    fn answer(&mut self, s: &mut Session, text: &str) {
+    /// `false` when the answer is refused: it is asked again.
+    fn answer(&mut self, s: &mut Session, text: &str) -> bool {
         let g = &mut self.last.gate;
         let named = |t: &str| t.eq_ignore_ascii_case(text);
         match self.ask {
@@ -324,14 +326,21 @@ impl GateAddM {
             }
             Ask::Width => match parse_number(text).filter(|v| (500.0..=15_000.0).contains(v)) {
                 Some(v) => g.width_mm = v,
-                None => s.echo("Requires a width of 500 to 15000 mm."),
+                None => {
+                    s.echo("Requires a width of 500 to 15000 mm.");
+                    return false;
+                }
             },
             Ask::Height => match parse_number(text).filter(|v| (300.0..=6000.0).contains(v)) {
                 Some(v) => g.height_mm = v,
-                None => s.echo("Requires a height of 300 to 6000 mm."),
+                None => {
+                    s.echo("Requires a height of 300 to 6000 mm.");
+                    return false;
+                }
             },
             Ask::Point => {}
         }
+        true
     }
 
     fn click(&mut self, s: &mut Session, p: Vec2) -> Result<Step> {
@@ -401,8 +410,10 @@ impl Interactive for GateAddM {
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         if self.ask != Ask::Point {
-            if let Input::Text(t) | Input::Keyword(t) = &i {
-                self.answer(s, t.trim());
+            if let Input::Text(t) | Input::Keyword(t) = &i
+                && !self.answer(s, t.trim())
+            {
+                return Ok(Step::Continue);
             }
             self.ask = Ask::Point;
             return Ok(Step::Continue);

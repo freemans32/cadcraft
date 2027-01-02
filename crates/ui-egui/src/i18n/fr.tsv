@@ -9714,6 +9714,7 @@ echo	{a} objects imported from {b}	{a} objets importés de {b}
 	The fence has too many pieces: draw it in several parts.	La clôture a trop de pièces : dessinez-la en plusieurs parties.
 	A gate is 500 to 15000 mm wide.	Un portail fait de 500 à 15000 mm de large.
 	A gate and its posts stand on one straight side of the fence.	Un portail et ses poteaux tiennent sur un seul côté droit de la clôture.
+	The leaves of the gate are too narrow for their frame.	Les vantaux du portail sont trop étroits pour leur cadre.
 	There is already a gate there.	Il y a déjà un portail à cet endroit.
 	A fence needs a path.	Une clôture a besoin d'un tracé.
 	Select fences only.	Sélectionnez seulement des clôtures.

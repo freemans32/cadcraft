@@ -108,8 +108,11 @@ fn front(p: &Painter, r: Rect, g: &GateSpec, whole: bool) {
     let (w, h) = (g.width_mm, g.height_mm);
     let around = if whole { 1300.0 } else { 500.0 } + side;
     let foot = if whole { 34.0 } else { 7.0 };
-    let k = (f64::from(r.width()) / (w + 2.0 * around)).min(f64::from(r.height() - foot - 8.0) / (h.max(1750.0) * 1.3)) as f32;
-    let f = Front { origin: pos2(r.center().x - w as f32 * k / 2.0, r.bottom() - foot), k };
+    let built = g.build_open(0.0);
+    // The tail of a cantilever gate goes past its way.
+    let (left, right) = built.pieces.iter().map(ends).fold((0.0_f64, w), |(l, r), e| (l.min(e.0), r.max(e.1)));
+    let k = (f64::from(r.width()) / (right - left + 2.0 * around)).min(f64::from(r.height() - foot - 8.0) / (h.max(1750.0) * 1.3)) as f32;
+    let f = Front { origin: pos2(r.center().x - (left + right) as f32 * k / 2.0, r.bottom() - foot), k };
     let mut sky = Mesh::default();
     for (y, c) in [(r.top(), SKY[0]), (f.origin.y, SKY[1])] {
         sky.colored_vertex(pos2(r.left(), y), c);
@@ -120,7 +123,6 @@ fn front(p: &Painter, r: Rect, g: &GateSpec, whole: bool) {
     p.add(sky);
     p.rect_filled(Rect::from_min_max(pos2(r.left(), f.origin.y), r.max), 0.0, GROUND);
     fence_beside(p, r, &f, g, side);
-    let built = g.build_open(0.0);
     for b in built.boxes.iter().filter(|b| matches!(b.part, GatePart::Rail | GatePart::Roller | GatePart::Carriage)) {
         block(p, &f, g, b);
     }

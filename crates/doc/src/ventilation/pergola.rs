@@ -147,7 +147,8 @@ impl PergolaParams {
             depth_mm: self.depth_mm,
             area_m2: self.width_mm * self.depth_mm / 1.0e6,
             posts: self.posts().len(),
-            beam_m: (2.0 * self.width_mm + (bays + 1.0) * self.depth_mm) / 1000.0,
+            // Those across stand between the two long ones.
+            beam_m: (2.0 * self.width_mm + (bays + 1.0) * (self.depth_mm - 2.0 * self.post_mm)) / 1000.0,
             blades: spans.len() * axes,
             blade_m: across * axes as f64 / 1000.0,
         }

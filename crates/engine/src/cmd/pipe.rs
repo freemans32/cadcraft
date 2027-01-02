@@ -414,6 +414,7 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
             .collect();
         next.extend(others);
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, pp) in &next {
         d.regenerate_pipe(*h, pp).map_err(doc_err)?;
