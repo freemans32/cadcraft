@@ -1889,3 +1889,26 @@ fn a_vertical_duct_stands_between_its_levels() {
     d.add_duct(&Space::Model, Common::default(), DuctParams { level_mm: Some(0.0), ..run }, Vec2::ZERO, Vec2::new(3000.0, 0.0)).unwrap();
     assert!(size(&d).0 > alone.0 + 100.0, "an elbow towards the run at its foot");
 }
+
+/// What is swept along a path has no edge of its own: in hidden lines it still shows from every side, with the corners of its section.
+#[test]
+fn a_duct_shows_in_hidden_lines_from_every_side() {
+    use crate::{Style, render_styled};
+    use cadcraft_doc::{DuctParams, HvacUnits};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let drawn = |scene: &Scene, yaw: f64, pitch: f64| {
+        let cam = crate::view::Camera::fit(scene, yaw, pitch, 300, 300);
+        let f = render_styled(scene, &cam, 300, 300, Rgb(0, 0, 0), Style::Hidden);
+        f.rgba.chunks(4).filter(|c| c.iter().take(3).any(|v| *v > 0)).count()
+    };
+    for (size, height) in [(355.0, None), (500.0, Some(250.0))] {
+        let mut d = d.clone();
+        let p = DuctParams::of_size(size, height, HvacUnits::of(&d)).unwrap();
+        d.add_duct(&Space::Model, Common::default(), p, Vec2::ZERO, Vec2::new(4000.0, 0.0)).unwrap();
+        let scene = Scene::of_model(&d);
+        for (yaw, pitch) in [(0.0, 0.0), (90.0, 0.0), (-45.0, 30.0)] {
+            assert!(drawn(&scene, yaw, pitch) > 100, "{height:?} {yaw} {pitch}");
+        }
+    }
+}

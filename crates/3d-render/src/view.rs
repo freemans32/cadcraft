@@ -260,7 +260,8 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
         Style::Shaded => scene.loose(),
         _ => &scene.segs,
     };
-    let wires: Vec<Seg> = if style == Style::Wireframe { silhouettes(scene, eye.back) } else { Vec::new() };
+    // Without their outlines, faces with no edge of their own would not show where they are not shaded.
+    let wires: Vec<Seg> = if matches!(style, Style::Hidden | Style::Wireframe) { silhouettes(scene, eye.back) } else { Vec::new() };
     let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
     let ink = if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) };
     f.lines(&eye, [segs, &wires], (!real).then_some(ink));
@@ -630,7 +631,8 @@ pub fn visible_segments(scene: &Scene, cam: &Camera, width: u32, height: u32) ->
         f.depth.get(y as usize * f.width as usize + x as usize).is_some_and(|d| z + 2.0 / cam.scale + slack >= *d)
     };
     let mut out = Vec::new();
-    for s in &scene.segs {
+    let wires = silhouettes(scene, back);
+    for s in scene.segs.iter().chain(&wires) {
         let (a, b) = (at(s.a), at(s.b));
         let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
         if !steps.is_finite() {
@@ -666,7 +668,7 @@ pub fn visible_segments(scene: &Scene, cam: &Camera, width: u32, height: u32) ->
 /// with the view, and finding it is most of the work: it is kept with the scene.
 #[derive(Clone, Debug)]
 pub(crate) struct Outlines {
-    /// The open sides of objects with no edge of their own: seen from anywhere.
+    /// The sides seen from anywhere: where two faces make a sharp angle, and the open sides of objects with no edge of their own.
     always: Vec<Seg>,
     /// The other sides, each with where its faces end in `faces`.
     sides: Vec<(Seg, usize)>,
@@ -693,9 +695,18 @@ impl Outlines {
         for g in &scene.segs {
             shared.remove(&side(g.a, g.b, g.handle));
         }
+        // A face's direction, whichever way round its corners go; nothing for one without an area.
+        let normal = |f: &u32| scene.tris.get(*f as usize).map_or(Vec3::ZERO, |t| (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).normalized());
+        // More than 35° apart: a corner of a section, not a facet of a round one.
+        let sharp = |faces: &[u32]| {
+            let first = faces.first().map_or(Vec3::ZERO, normal);
+            faces.iter().skip(1).map(normal).any(|n| first.len() > 0.5 && n.len() > 0.5 && first.dot(n).abs() < 0.82)
+        };
         let mut out = Outlines { always: Vec::new(), sides: Vec::new(), faces: Vec::new() };
         for (seg, faces) in shared.into_values() {
-            if faces.len() > 1 {
+            if sharp(&faces) {
+                out.always.push(seg);
+            } else if faces.len() > 1 {
                 out.faces.extend(faces);
                 out.sides.push((seg, out.faces.len()));
             } else if !edged.contains(&seg.handle) {

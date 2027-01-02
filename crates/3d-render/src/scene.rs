@@ -9,6 +9,7 @@
 //!   height), false ceilings, curtain walls, cable trays. Spaces keep their plan.
 
 use std::collections::{HashMap, HashSet};
+use std::f64::consts::FRAC_PI_2;
 use std::sync::{Arc, OnceLock};
 
 use crate::facade::{Grid, way_of};
@@ -242,6 +243,7 @@ pub(crate) struct Looks {
     trays: Vec<Tray>,
     /// The ends of the runs, for the risers that take them.
     ends: Vec<RunEnd>,
+    elbows: DuctElbows,
     /// The floors that are a flat roof: most of their walls are no higher than a parapet.
     roofs: Vec<i64>,
     /// The rooms given a wall finish of their own: floor, outline, finish.
@@ -320,6 +322,56 @@ fn fed(e: &Entity, mounts: &Mounts) -> Option<(f64, f64, f64)> {
         let a = mounts.accessories.get(&e.handle).filter(|a| matches!(a.kind, A::MotorDamper | A::FireDamper))?;
         Some((a.length_mm, a.diameter_mm, under() + a.diameter_mm))
     }
+}
+
+/// The curved elbows between a duct that rises or drops and the level ducts it meets.
+#[derive(Default)]
+struct DuctElbows {
+    /// By rising run, its part into each level run, mm.
+    stubs: HashMap<Handle, crate::runs::Stubs>,
+    /// By level run, how much shorter it is at each end, mm.
+    trims: HashMap<Handle, [f64; 2]>,
+}
+
+fn duct_elbows(d: &Drawing, mm: f64, laid: &HashMap<Handle, f64>) -> DuctElbows {
+    let runs: Vec<_> = d.model.iter().filter_map(|e| Some((e.handle, d.duct_ends(e.handle)?))).collect();
+    let level = |h: &Handle, p: &cadcraft_doc::DuctParams| p.level_mm.or_else(|| laid.get(h).copied()).or_else(|| p.altitude_mm()).unwrap_or(DEFAULT_ALTITUDE_MM);
+    // The level runs' ends: which, where, how high, the way on to its other end, its length.
+    let ends: Vec<(Handle, usize, Vec2, f64, Vec2, f64)> = runs
+        .iter()
+        .filter(|(h, r)| !r.0.is_vertical() && r.0.end_level_mm.is_none_or(|e| (e - level(h, &r.0)).abs() < 1.0))
+        .flat_map(|(h, (p, a, b))| {
+            let (z, long) = (level(h, p), a.dist(*b) * mm);
+            [(*h, 0, *a, z, (*b - *a).normalized(), long), (*h, 1, *b, z, (*a - *b).normalized(), long)]
+        })
+        .collect();
+    let mut out = DuctElbows::default();
+    for (h, (p, a, b)) in &runs {
+        let low = level(h, p);
+        let Some(high) = p.end_level_mm else { continue };
+        let (rise, long) = ((high - low).abs(), a.dist(*b) * mm);
+        if rise < 1.0 {
+            continue;
+        }
+        let upright = p.is_vertical();
+        let (turn, half, corners) = if upright {
+            (FRAC_PI_2, rise / 2.0, [(*a + *b) / 2.0; 2])
+        } else {
+            (rise.atan2(long), long.hypot(rise) / 2.0, [*a, *b])
+        };
+        for (k, (corner, z)) in corners.into_iter().zip([low, high]).enumerate() {
+            let Some(&(q, end, at, _, on, q_long)) = ends.iter().find(|e| e.0 != *h && e.2.dist(corner) * mm <= 30.0 && (e.3 - z).abs() < 1.0) else { continue };
+            let radius = p.plan_depth_mm();
+            let tangent = (radius * (turn / 2.0).tan()).min(half).min(0.9 * q_long);
+            if let Some(s) = out.stubs.entry(*h).or_default().get_mut(k) {
+                *s = Some(on * tangent);
+            }
+            if let Some(t) = out.trims.entry(q).or_default().get_mut(end) {
+                *t = (tangent - at.dist(corner) * mm).max(0.0);
+            }
+        }
+    }
+    out
 }
 
 /// What a riser may take: air, pipes or cables.
@@ -632,8 +684,9 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new(), pitched: pitched(d), turns: HashMap::new(), turned: HashMap::new(), decks: if d.model.iter().any(|e| d.unit_stand(e.handle).flatten().is_some()) { d.decks() } else { Vec::new() } };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), elbows: DuctElbows::default(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new(), pitched: pitched(d), turns: HashMap::new(), turned: HashMap::new(), decks: if d.model.iter().any(|e| d.unit_stand(e.handle).flatten().is_some()) { d.decks() } else { Vec::new() } };
         looks.ends = run_ends(d, &looks.mounts.laid, &looks.rises);
+    looks.elbows = duct_elbows(d, mm, &looks.mounts.laid);
         (looks.turns, looks.turned) = turns(d, &looks.ends, SHAFT_REACH_MM / mm);
         looks.rooms = d
             .model
@@ -1284,23 +1337,12 @@ impl Scene {
             return self.structure(e, &st, &world, (k, h), mm);
         } else if let Some((mut p, a, b)) = d.duct_ends(h) {
             p.level_mm = p.level_mm.or_else(|| looks.mounts.laid.get(&h).copied());
+            let bent = (looks.elbows.stubs.get(&h).copied().unwrap_or_default(), looks.elbows.trims.get(&h).copied().unwrap_or_default());
             if p.is_vertical() {
-                // Which of its ends a run reaches, at the level of that end.
-                let met = [(a, p.altitude_mm()), (b, p.end_level_mm)].map(|(at, level)| {
-                    let ends = d.model.iter().filter(|o| o.handle != h).filter_map(|o| Some((d.duct_ends(o.handle)?, o.handle)));
-                    level.is_some_and(|level| {
-                        ends.into_iter().any(|((q, qa, qb), q_h)| {
-                            let low = q.level_mm.or_else(|| looks.mounts.laid.get(&q_h).copied()).or_else(|| q.altitude_mm());
-                            [(qa, low), (qb, q.end_level_mm.or(low))].into_iter().any(|(end, z)| {
-                                !q.is_vertical() && end.dist(at) * mm <= 30.0 && z.is_some_and(|z| (z - level).abs() < 1.0)
-                            })
-                        })
-                    })
-                });
-                self.vertical_duct(&p, (a, b), met, mm, (k, h));
+                self.vertical_duct(&p, (a, b), bent.0, mm, (k, h));
             } else {
                 let turns = looks.turns.get(&h).copied().unwrap_or_default();
-            self.duct(&p, (a, b), (&looks.joined, looks.mounts.necks.get(&h).copied().unwrap_or_default(), turns), mm, (k, h));
+            self.duct(&p, (a, b), (&looks.joined, looks.mounts.necks.get(&h).copied().unwrap_or_default(), turns, bent), mm, (k, h));
             }
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
             match p.rise_mm.filter(|r| r.abs() > 1e-9) {

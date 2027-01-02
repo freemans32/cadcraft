@@ -19,7 +19,7 @@ use crate::trays::Mouth;
 /// Sides of a round run.
 const ROUND_SIDES: usize = 16;
 /// How far an elbow turns between two rings.
-const TURN_DEG: f64 = 22.5;
+const TURN_DEG: f64 = 9.0;
 /// Lengths a round duct and a rectangular one are made of, and how far apart a pipe's colour rings are, mm.
 const PIPE_RING_MM: f64 = 2000.0;
 const SLEEVE_EVERY_MM: f64 = 3000.0;
@@ -221,7 +221,7 @@ impl Line<'_> {
                 vec![Vec2::new(-phi.cos() * t, phi.sin() * t), Vec2::ZERO]
             } else {
                 // About the centre, on the inside of the turn, from the tangent point on the run before it.
-                let n = (e.angle_deg.abs() / TURN_DEG).ceil().clamp(1.0, 8.0) as usize;
+                let n = (e.angle_deg.abs() / TURN_DEG).ceil().clamp(1.0, 12.0) as usize;
                 let from = -side * FRAC_PI_2 - phi;
                 let arc = (0..n).map(|k| from + phi * k as f64 / n as f64).map(|v| Vec2::new(t + r * v.cos(), side * r + r * v.sin()));
                 // Its end starts a hair before, on the other run's axis: cut square, as that run's own end is.
@@ -247,6 +247,44 @@ impl Line<'_> {
 
 /// The bends at the two ends of a run, each with the riser it belongs to.
 type Bends = [Option<(Vec<Station>, Handle)>; 2];
+
+/// From the joint at each end of a run that rises or drops towards the level run it turns into there, mm; `None` where there is none.
+pub(crate) type Stubs = [Option<Vec2>; 2];
+
+/// The corners of a path turned into curved elbows of `radius` about the axis, or tighter where a side is short; and where each elbow starts and ends, with
+/// the way the path goes there.
+fn rounded(path: &[Station], radius: f64) -> (Vec<Station>, Vec<(Vec3, Vec3)>) {
+    let (mut out, mut joints) = (Vec::with_capacity(path.len()), Vec::new());
+    let last = path.len().saturating_sub(1);
+    for (i, s) in path.iter().enumerate() {
+        let (Some(before), Some(after)) = (i.checked_sub(1).and_then(|k| path.get(k)), path.get(i + 1)) else {
+            out.push(*s);
+            continue;
+        };
+        let (a, b) = (s.p - before.p, after.p - s.p);
+        let (d0, d1) = (a * (1.0 / a.len().max(1e-12)), b * (1.0 / b.len().max(1e-12)));
+        let turn = d0.dot(d1).clamp(-1.0, 1.0).acos();
+        // What bends gently is already a curve.
+        if !(20.0_f64.to_radians()..=170.0_f64.to_radians()).contains(&turn) {
+            out.push(*s);
+            continue;
+        }
+        // A side between two corners is shared; of one that ends the path, a hair stays straight, so that its end is cut square.
+        let room = |side: f64, shared: bool| side * if shared { 0.5 } else { 0.998 };
+        let tangent = (radius * (turn / 2.0).tan()).min(room(a.len(), i > 1)).min(room(b.len(), i + 1 < last));
+        let r = tangent / (turn / 2.0).tan();
+        let centre = s.p + (d1 - d0).normalized() * (r / (turn / 2.0).cos());
+        let (from, to) = (s.p - d0 * tangent - centre, s.p + d1 * tangent - centre);
+        let n = (turn / 8.0_f64.to_radians()).ceil() as usize;
+        out.extend((0..=n).map(|k| k as f64 / n as f64).map(|f| {
+            let v = (from * ((1.0 - f) * turn).sin() + to * (f * turn).sin()) * (1.0 / turn.sin());
+            Station { p: centre + v, ..*s }
+        }));
+        joints.extend([(centre + from, d0), (centre + to, d1)]);
+    }
+    out.dedup_by(|a, b| (a.p - b.p).len() < 1e-9);
+    (out, joints)
+}
 
 /// The pipes a run is made of, their outer diameters, mm.
 pub(crate) fn tubes(p: &PipeParams) -> Vec<f64> {
@@ -417,12 +455,10 @@ impl Scene {
     }
 
     fn band(&mut self, l: &Line, x: f64, wide: f64, section: &[(f64, f64)], ink: (Ink, Handle)) {
-        let z = (l.height)(x);
-        let at = |x: f64| Station::at(l.world(Vec2::new(x, 0.0), z));
-        self.carry(&[at(x - wide / 2.0), at(x + wide / 2.0)], section, true, ink);
+        self.carry(&[l.on(x - wide / 2.0), l.on(x + wide / 2.0)], section, true, ink);
     }
 
-    pub(crate) fn duct(&mut self, p: &DuctParams, (a, b): (Vec2, Vec2), (joined, necks, turns): (&[DuctEnd], Necks, [Option<Turn>; 2]), mm: f64, ink: (Ink, Handle)) {
+    pub(crate) fn duct(&mut self, p: &DuctParams, (a, b): (Vec2, Vec2), (joined, necks, turns, (stubs, trims)): (&[DuctEnd], Necks, [Option<Turn>; 2], (Stubs, [f64; 2])), mm: f64, ink: (Ink, Handle)) {
         let (len, u) = (a.dist(b), |v: f64| v / mm);
         let (w, t) = match p.shape {
             DuctShape::Round => (p.diameter_mm, p.diameter_mm),
@@ -434,7 +470,10 @@ impl Scene {
         let low = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM);
         // A run that slopes does so between its elbows, which are level: a hair of it stays level too, so that it is mitred there.
         let (rise, hair) = (p.end_level_mm.map_or(0.0, |e| e - low), u(1.0));
-        let slope = { let (x0, x1) = p.straight_range(); (x0 + hair, x1 - hair) };
+        let slope = {
+            let (x0, x1) = p.straight_range();
+            (x0 + if stubs[0].is_some() { 0.0 } else { hair }, x1 - if stubs[1].is_some() { 0.0 } else { hair })
+        };
         let fall = move |x: f64| rise * ((x - slope.0) / (slope.1 - slope.0).max(1e-9)).clamp(0.0, 1.0);
         // How far a rise of 45° has come at `x` when it starts at `from` and is `by` high.
         let ramp = |x: f64, from: f64, by: f64| ((x - u(from)) / u(by.abs()).max(1e-9)).clamp(0.0, 1.0) * by;
@@ -461,6 +500,9 @@ impl Scene {
         }
         let mut span = p.straight_range();
         let mut cones = slanted_ends(p, &mut span);
+        // Shortened where the elbow of a rising run starts.
+        span.0 += u(trims[0]);
+        span.1 -= u(trims[1]);
         let far = span.1;
         // An end cut downwards: the top goes to the end, the underside stops short of it, the sides slant between them.
         let mesh: [Option<f64>; 2] = [0, 1].map(|k| {
@@ -509,6 +551,15 @@ impl Scene {
         let down = |n: Neck, at_end: bool| l.down_to(&n, at_end, 1.0 / mm, (n.wide_mm * 1.04 / w).clamp(0.5, 1.5));
         path.splice(0..0, necks[0].into_iter().flat_map(|n| down(n, false)).rev().collect::<Vec<_>>());
         path.extend(necks[1].into_iter().flat_map(|n| down(n, true)));
+        if let Some(s) = stubs[0] {
+            let from = l.on(span.0).p;
+            path.insert(0, Station::at(Vec3::new(from.x + u(s.x), from.y + u(s.y), from.z)));
+        }
+        if let Some(s) = stubs[1] {
+            let from = l.on(span.1).p;
+            path.push(Station::at(Vec3::new(from.x + u(s.x), from.y + u(s.y), from.z)));
+        }
+        let (mut path, elbows) = rounded(&path, u(t));
         let slanted = |x: f64, rake: f64| Station { rake, ..l.on(x) };
         if let Some(m) = mesh[0] {
             path.insert(0, slanted(whole.0 + m / 2.0, -m / u(t)));
@@ -548,47 +599,66 @@ impl Scene {
         let (wide, over) = if lagged { (90.0, coat + 20.0) } else { (wide, over) };
         let ring = made(w + over, t + over);
         let first = if p.shape == DuctShape::Round { u(every - p.piece_used_mm).max(0.0) } else { u(every) };
-        let sloping = |x: f64| ((l.height)(x + u(wide)) - (l.height)(x - u(wide))).abs() > u(10.0);
+        // An elbow has its own joints at its two ends: none inside it.
+        let bending = |x: f64| l.bends.iter().any(|b| (b - x).abs() < u(t));
         let joints = (0..MAX_RINGS)
             .map(|k| first + u(every) * k as f64)
             .map(|x| if p.piece_from_end { far - x } else { x })
             .filter(|x| (span.0 + u(wide)..span.1 - u(wide)).contains(x));
         let ends = [(p.trim_start_mm, span.0), (p.trim_end_mm, span.1)].into_iter().filter(|e| e.0 > 0.0).map(|e| e.1);
         self.brush = of(if lagged { "foil" } else { "steel" });
-        for x in joints.chain(ends).filter(|x| !sloping(*x)) {
+        for x in joints.chain(ends).filter(|x| !bending(*x)) {
             self.band(&l, x, u(wide), &ring, ink);
         }
+        self.collars(&elbows, u(wide), &ring, ink);
     }
 
-    /// A duct straight up or down (see `DuctParams::is_vertical`): upright in the middle of its short plan length, with a mitred elbow towards
-    /// the run `met` at each end; an end with none is closed, at its level.
-    pub(crate) fn vertical_duct(&mut self, p: &DuctParams, (a, b): (Vec2, Vec2), met: [bool; 2], mm: f64, ink: (Ink, Handle)) {
+    /// A duct straight up or down (see `DuctParams::is_vertical`), upright in the middle of its short plan length, with a curved elbow into
+    /// the run it meets at each end (`stubs`: from the joint towards that run, mm); an end with none is closed, at its level.
+    pub(crate) fn vertical_duct(&mut self, p: &DuctParams, (a, b): (Vec2, Vec2), stubs: Stubs, mm: f64, ink: (Ink, Handle)) {
         let (len, u) = (a.dist(b), |v: f64| v / mm);
         let (w, t) = (p.plan_width_mm(), p.plan_depth_mm());
         let (Some(low), Some(high)) = (p.altitude_mm(), p.end_level_mm) else { return };
         if !(len > 1e-9 && w > 0.0 && t > 0.0) {
             return;
         }
-        let (dir, mid) = ((b - a) / len, (a + b) / 2.0);
+        let mid = (a + b) / 2.0;
         // A level run's axis is half its height over its level; a free end stops at its level.
-        let z = [low, high].map(|l| u(l + t / 2.0));
-        let z = [if met[0] { z[0] } else { u(low) }, if met[1] { z[1] } else { u(high) }];
-        // A hair off the vertical, so that the section does not turn about it.
-        let hair = dir * u(0.01);
+        let z = [u(stubs[0].map_or(low, |_| low + t / 2.0)), u(high + stubs[1].map_or(0.0, |_| t / 2.0))];
+        // A hair off the vertical, the way the run at its foot arrives, so that the section does not turn about it.
+        let way = stubs[0].map(|s| s * -1.0).or(stubs[1]).unwrap_or(b - a).normalized();
+        let hair = way * u(0.01);
         let at = |p: Vec2, z: f64| Station::at(p.to3(z));
         let mut path = vec![at(mid - hair, z[0]), at(mid + hair, z[1])];
-        if met[0] {
-            path.insert(0, at(mid - hair - dir * u(t), z[0]));
+        if let Some(s) = stubs[0] {
+            path.insert(0, at(mid - hair + s * (1.0 / mm), z[0]));
         }
-        if met[1] {
-            path.push(at(mid + hair + dir * u(t), z[1]));
+        if let Some(s) = stubs[1] {
+            path.push(at(mid + hair + s * (1.0 / mm), z[1]));
         }
+        let (path, mut joints) = rounded(&path, u(t));
         let coat = p.insulation.filter(|i| i.side == InsulationSide::Outside).map_or(0.0, |i| 2.0 * i.thickness_mm);
         self.brush = of(if p.flexible || coat > 0.0 { "foil" } else { "galvanised" });
-        let section = if p.shape == DuctShape::Round { round(u((w + coat) / 2.0)) } else { oblong(u(w + coat), u(t + coat)) };
+        let made = |w: f64, t: f64| if p.shape == DuctShape::Round { round(u(w / 2.0)) } else { oblong(u(w), u(t)) };
         self.centres.extend([mid.to3(z[0]), mid.to3(z[1])]);
-        self.carry_ends(&path, &section, met.map(|m| !m), ink);
+        self.carry_ends(&path, &made(w + coat, t + coat), stubs.map(|s| s.is_none()), ink);
+        // The joints: at the ends of the elbows, and where the lengths of the upright meet.
+        let (every, over) = if p.shape == DuctShape::Round { (SLEEVE_EVERY_MM, 10.0) } else { (p.piece_spacing_mm(), 44.0) };
+        let (foot, head) = (z[0] + u(t), z[1] - u(t));
+        joints.extend((1..MAX_RINGS).map(|k| foot + u(every) * k as f64).take_while(|z| *z < head).map(|z| (mid.to3(z), Vec3::new(0.0, 0.0, 1.0))));
+        if !p.flexible && coat <= 0.0 {
+            self.collars(&joints, u(40.0), &made(w + over, t + over), ink);
+        }
         self.brush = 0;
+    }
+
+    /// The flanges and sleeves between lengths and elbows: a band `wide` round the section at each place, across the way the duct goes there.
+    fn collars(&mut self, joints: &[(Vec3, Vec3)], wide: f64, section: &[(f64, f64)], ink: (Ink, Handle)) {
+        self.brush = of("steel");
+        for &(at, along) in joints {
+            let half = along * (wide / 2.0);
+            self.carry(&[Station::at(at - half), Station::at(at + half)], section, true, ink);
+        }
     }
 
     /// A pipe; `rise`: how much higher a drain is at its two ends than where it lets out, mm; `down`: how much lower the

@@ -827,10 +827,11 @@ fn the_low_end_of_a_sloping_duct_meets_the_next() {
     let low = add(&mut s, json!([[3000, 0], [6000, 0]]), 0.4);
     s.execute("ductedit", &json!({"handles": [high], "endAltitude": 0.4})).unwrap();
     let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
-    let end = |h: &Value| {
-        let points = scene.tris.iter().filter(|t| Some(t.handle.hex().as_str()) == h.as_str()).flat_map(|t| t.p);
-        points.filter(|p| (p.x - 3000.0).abs() < 2.0).fold((f64::MAX, f64::MIN), |z, p| (z.0.min(p.z), z.1.max(p.z)))
-    };
+    let points = |h: &Value| scene.tris.iter().filter(|t| Some(t.handle.hex().as_str()) == h.as_str()).flat_map(|t| t.p).collect::<Vec<_>>();
+    // The elbow of the sloping duct takes a little of the next run: they meet where that one now starts.
+    let joint = points(&low).iter().map(|p| p.x).fold(f64::MAX, f64::min);
+    assert!(joint > 2999.0 && joint < 3300.0, "{joint}");
+    let end = |h: &Value| points(h).into_iter().filter(|p| (p.x - joint).abs() < 2.0).fold((f64::MAX, f64::MIN), |z, p| (z.0.min(p.z), z.1.max(p.z)));
     let (a, b) = (end(&high), end(&low));
     assert!((a.0 - b.0).abs() < 5.0 && (a.1 - b.1).abs() < 5.0, "{a:?} {b:?}");
 }
