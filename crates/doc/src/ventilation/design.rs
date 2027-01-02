@@ -218,9 +218,15 @@ impl CeilingParams {
         out
     }
 
-    /// The tiles: those whose centre is in the room, and among them those that are whole (their four corners are in it too).
+    /// The tiles: those that cover some of the room, and among them those that are whole (their four corners are in it).
     pub fn tiles(&self) -> TileCount {
+        self.tiles_around(&[])
+    }
+
+    /// The same, without the tiles that lie whole in one of `holes` (the block's coordinates).
+    pub(super) fn tiles_around(&self, holes: &[Vec<Vec2>]) -> TileCount {
         let poly = self.frame_outline();
+        let holes: Vec<Vec<Vec2>> = holes.iter().map(|h| h.iter().map(|p| self.to_frame(*p)).collect()).collect();
         let (min, max) = self.frame_bounds();
         let (tx, ty) = (self.tile_x(), self.tile_y());
         let (i0, i1) = ((min.x / tx).floor() as i64, (max.x / tx).ceil() as i64);
@@ -236,13 +242,18 @@ impl CeilingParams {
                 let (ex, ey) = (tx * 1e-6, ty * 1e-6);
                 let corners =
                     [Vec2::new(x + ex, y + ey), Vec2::new(x + tx - ex, y + ey), Vec2::new(x + tx - ex, y + ty - ey), Vec2::new(x + ex, y + ty - ey)];
+                let covers = |shape: &[Vec2]| {
+                    let sides: [&dyn Fn(Vec2) -> f64; 4] = [&|p| p.x - x, &|p| x + tx - p.x, &|p| p.y - y, &|p| y + ty - p.y];
+                    shoelace(&sides.iter().fold(shape.to_vec(), |ring, keep| crate::entity::clip_half_plane(&ring, keep))).abs()
+                };
+                // (A hair of it against a wall is none.)
+                if !holes.is_empty() && holes.iter().map(|h| covers(h)).sum::<f64>() >= covers(&poly) - 1e-6 * tx * ty {
+                    continue;
+                }
                 let inside = corners.iter().filter(|c| point_in_polygon(&poly, **c)).count();
                 if inside == 4 {
                     n.whole += 1;
-                } else if inside > 0
-                    || point_in_polygon(&poly, Vec2::new(x + tx / 2.0, y + ty / 2.0))
-                    || poly.iter().any(|v| v.x > x && v.x < x + tx && v.y > y && v.y < y + ty)
-                {
+                } else if covers(&poly) > 1e-6 * tx * ty {
                     // Cut by a wall: it is part in the room.
                     n.cut += 1;
                 }

@@ -134,7 +134,7 @@ pub const MAX_PIPE_INSULATION_MM: f64 = 200.0;
 pub const MAX_PIPE_LOAD_KW: f64 = 1_000_000.0;
 
 /// Steel pipe sizes (ISO 6708 nominal diameter, ISO 4200 outer diameter), mm.
-pub const STEEL_PIPE_SIZES: [(f64, f64); 15] = [
+pub const STEEL_PIPE_SIZES: [(f64, f64); 20] = [
     (10.0, 17.2),
     (15.0, 21.3),
     (20.0, 26.9),
@@ -150,6 +150,11 @@ pub const STEEL_PIPE_SIZES: [(f64, f64); 15] = [
     (200.0, 219.1),
     (250.0, 273.0),
     (300.0, 323.9),
+    (350.0, 355.6),
+    (400.0, 406.4),
+    (450.0, 457.0),
+    (500.0, 508.0),
+    (600.0, 610.0),
 ];
 
 /// What a pipe carries.
@@ -598,9 +603,17 @@ impl PipeParams {
         STEEL_PIPE_SIZES.iter().min_by(|a, b| (a.0 - self.dn_mm).abs().total_cmp(&(b.0 - self.dn_mm).abs())).map_or(self.dn_mm, |(_, od)| *od)
     }
 
+    /// How high the run is in section, insulation included, mm: its largest tube.
+    pub fn section_height_mm(&self) -> f64 {
+        let tubes = self.tubes().into_iter().map(|t| t.1);
+        tubes.fold(self.outer_diameter_mm() + 2.0 * self.insulation_mm, f64::max)
+    }
+
     /// Whether every tube of the line is small enough to be had pre-insulated in coils: up to 7/8".
     pub fn fits_coil(&self) -> bool {
-        self.service.is_refrigerant() && [self.dn_mm, self.gas_dn_mm, self.gas2_dn_mm].into_iter().all(|d| d <= MAX_COIL_TUBE_MM)
+        // (A pipe that was a link keeps the sizes of the tubes it has no more.)
+        let tubes = self.raw_tubes(|d| d);
+        self.service.is_refrigerant() && self.dn_mm <= MAX_COIL_TUBE_MM && tubes.iter().all(|t| t.1 <= MAX_COIL_TUBE_MM)
     }
 
     /// Whether the line is counted as pre-insulated coil: chosen, and of a size that exists so.
@@ -1053,6 +1066,12 @@ impl crate::Drawing {
         if p.is_vertical() || !(t.is_finite() && gap.is_finite() && gap >= 0.0 && len > 1e-9 && t0 > 1e-6 && t1 < len - 1e-6) {
             return Ok(None);
         }
+        // Nor is it cut through what an elbow or a cone takes of it.
+        let (x0, x1) = p.straight_range();
+        if t0 < x0 - 1e-6 || t1 > x1 + 1e-6 {
+            return Ok(None);
+        }
+        self.check_redrawable([h])?;
         let dir = (b - a) / len;
         let common = self.entity(h).ok_or(crate::DocError::NoEntity(h))?.common.clone();
         let space = crate::Space::Model;
@@ -1061,9 +1080,30 @@ impl crate::Drawing {
         // Each part keeps the heights it had: the cut is at the height the run has there.
         let height = |t: f64| p.end_level_mm.and(p.level_mm).map(|l| l + p.rise_mm() * t / len);
         let first_end = height(t0);
-        let second = PipeParams { source: false, device_loss_kpa: second_loss, level_mm: height(t1).or(p.level_mm), ..p.clone() };
+        // The elbow and the cone stay at the end they are at; the extra length is counted once.
+        let (elbow, reducer) = (|end: bool| p.elbow.filter(|e| e.at_end == end), |end: bool| p.reducer.filter(|r| r.at_end == end));
+        let second = PipeParams {
+            source: false,
+            device_loss_kpa: second_loss,
+            level_mm: height(t1).or(p.level_mm),
+            elbow: elbow(true),
+            reducer: reducer(true),
+            trim_start_mm: 0.0,
+            extra_m: 0.0,
+            ..p.clone()
+        };
+        let first = PipeParams {
+            length: t0,
+            load_kw: None,
+            device_loss_kpa: first_loss,
+            end_level_mm: first_end,
+            elbow: elbow(false),
+            reducer: reducer(false),
+            trim_end_mm: 0.0,
+            ..p.clone()
+        };
         let new = self.add_pipe(&space, common, second, a + dir * t1, b)?;
-        self.regenerate_pipe(h, &PipeParams { length: t0, load_kw: None, device_loss_kpa: first_loss, end_level_mm: first_end, ..p })?;
+        self.regenerate_pipe(h, &first)?;
         Ok(Some(new))
     }
 

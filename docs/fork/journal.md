@@ -955,3 +955,10 @@ Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenan
   - Les clés des tronçons de `DUCTCONVERT` changent de forme (calque et deux bouts). Une liste `only` vide sur un bloc veut dire aucun.
   - **Le métré change** : longueurs des morceaux et joints mesurés le long de la pente, les bouts pris par les coudes comptés à plat.
   - Laissé de côté : une marche n'est pas créée entre deux hauteurs seulement devinées ; le tracé automatique ne voit une gaine d'ascenseur que sur son niveau.
+
+- **Tuyaux, accessoires, colonnes, supports et chambres froides contrôlés par le relecteur automatique** (47 remarques sur deux lots, vérifiées dans le code, avec des essais dans `pipe_review.rs`).
+  - Tuyaux : changer la longueur d'un accessoire en ligne recoupe les tuyaux de part et d'autre ; un tuyau coupé partage son coude et son cône, et sa longueur en plus n'est comptée qu'une fois ; l'acier va jusqu'au DN600 ; un tracé de plusieurs tronçons ne sert sa puissance qu'une fois.
+  - Calcul : une évacuation prend sa propre pente quand elle en a une ; un diamètre imposé trop petit est signalé ; les débits saisis en continu s'additionnent en entier dans une chute ; une branche prise en route ne compte que la perte jusqu'à son piquage ; une arrivée saisie sur une colonne arrête le réseau à cet étage.
+  - Renommer un réseau ne touche plus les tuyaux qui portent un autre nom ; les accessoires frigorifiques reçoivent le nom du réseau. Le gaz, l'air et les eaux sanitaires ont aussi un calque par réseau.
+  - Accessoires : un nouveau repère n'est jamais un repère déjà pris ; un modèle du dessin passe avant celui de la bibliothèque. Une descente ne peut plus être orientée vers le haut ; tourner une colonne agrandie la laisse en place.
+  - **Le métré change** : panneaux de chambre froide comptés d'après la surface qu'ils couvrent vraiment (aucun dans une ouverture) ; supports à la hauteur du plus gros tube d'une liaison ; un objet donné deux fois ne compte qu'une fois.

@@ -49,7 +49,7 @@ pub use glycol::{Glycol, GlycolKind, Water};
 pub use network::{DesignCriteria, Governing, Network, NetworkReport, Section, Segment, SegmentKind, SegmentResult, Terminal, size_network};
 pub use pipe::{
     DRAIN_PIPES, PRESS_BAR_M, PipeCriteria, PipeGoverning, PipeMaterial, PipeSizing, STEEL_PIPES, STEEL_ROUGHNESS_MM, WaterTemperature,
-    check_water_pipe, drain_capacity_lph, max_flow_m3h, max_velocity_ms, size_condensate_drain, size_water_pipe, steel_inner_diameter_mm,
+    check_condensate_drain, check_water_pipe, drain_capacity_lph, max_flow_m3h, max_velocity_ms, size_condensate_drain, size_water_pipe, steel_inner_diameter_mm,
     water_flow_m3h,
 };
 pub use plumbing::{

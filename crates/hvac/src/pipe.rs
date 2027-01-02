@@ -264,6 +264,23 @@ pub(crate) fn size_pipe(flow_m3h: f64, fluid: &Air, criteria: &PipeCriteria, v_m
     last.ok_or_else(|| HvacError::BadValue("no pipe size is at least the smallest allowed".into()))
 }
 
+/// The plastic drain of outer diameter `od_mm` as it is, at `slope_percent`, and the largest flow it takes with the same margin as
+/// [`size_condensate_drain`], l/h.
+pub fn check_condensate_drain(od_mm: f64, slope_percent: f64) -> Result<(PipeSizing, f64)> {
+    let sizing = match DRAIN_PIPES.iter().find(|(od, _)| (od - od_mm).abs() < 0.5) {
+        Some((od, wall)) => {
+            let slope = checked("slope (%)", slope_percent, 0.1, 100.0)? / 100.0;
+            let inner_mm = od - 2.0 * wall;
+            let velocity_ms = (1.0 / MANNING_N) * (inner_mm / 4000.0).powf(2.0 / 3.0) * slope.sqrt();
+            PipeSizing { dn_mm: od_mm, inner_mm, velocity_ms, gradient_pa_m: 0.0, governing: PipeGoverning::Imposed }
+        }
+        // Larger than a condensate drain is: the tubes of the other drains.
+        None => crate::check_drain(od_mm, slope_percent)?,
+    };
+    let half_full_m3s = sizing.velocity_ms * std::f64::consts::PI * (sizing.inner_mm / 1000.0).powi(2) / 8.0;
+    Ok((sizing, half_full_m3s * 3.6e6 / DRAIN_SAFETY))
+}
+
 /// The plastic pipe that drains `flow_lph` litres of condensate an hour by gravity at `slope_percent`: the smallest
 /// whose capacity, half full by Manning's formula, is twice the flow (and at least 20 mm across).
 pub fn size_condensate_drain(flow_lph: f64, slope_percent: f64) -> Result<PipeSizing> {

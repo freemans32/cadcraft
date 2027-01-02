@@ -1083,7 +1083,11 @@ pub(crate) fn handles_param(cmd: &str, p: &Value) -> Result<Vec<Handle>> {
     if a.len() > MAX_EDITED {
         return Err(bad(cmd, format!("at most {MAX_EDITED} objects")));
     }
-    a.iter().map(|v| v.as_str().and_then(Handle::parse_hex).ok_or_else(|| bad(cmd, "`handles` must be handles"))).collect()
+    let all: Vec<Handle> =
+        a.iter().map(|v| v.as_str().and_then(Handle::parse_hex).ok_or_else(|| bad(cmd, "`handles` must be handles"))).collect::<Result<_>>()?;
+    // One named twice is one object.
+    let mut seen = std::collections::HashSet::new();
+    Ok(all.into_iter().filter(|h| seen.insert(*h)).collect())
 }
 
 /// `layers` of WALLEDIT: an object `{"Clay brick": 150}` (by name), or a list of `{name | index, thickness}`

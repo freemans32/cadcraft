@@ -108,8 +108,8 @@ fn apply_line(cmd: &str, l: &mut RiserLine, v: &Value) -> Result<()> {
                 "auto" => None,
                 _ => return Err(bad(cmd, "`direction` is up, down or null")),
             };
-            if l.service == PipeService::Condensate && l.goes_up == Some(true) {
-                return Err(bad(cmd, "a condensate drain always goes down"));
+            if l.service.is_gravity_drain() && l.goes_up == Some(true) {
+                return Err(bad(cmd, "a drain always goes down"));
             }
         }
         Some(_) => return Err(bad(cmd, "`direction` is up, down or null")),
@@ -243,7 +243,8 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 .and_then(Value::as_u64)
                 .filter(|n| *n >= 1)
                 .ok_or_else(|| bad(CMD, "`line.index` is the number of a line, from 1"))? as usize;
-            let l = r.lines.get_mut(n - 1).ok_or_else(|| other(format!("The riser has {} line(s).", n - 1)))?;
+            let has = r.lines.len();
+            let l = r.lines.get_mut(n - 1).ok_or_else(|| other(format!("The riser has {has} line(s).")))?;
             apply_line(CMD, l, edit)?;
         }
         r.validate().map_err(doc_err)?;
@@ -345,7 +346,8 @@ impl PipeRiserAddM {
                     None => return Err(other("Requires a height in millimetres (0 for none).")),
                 };
             }
-            (Ask::Object, Input::Enter | Input::Cancel, _) => {}
+            // What is there stays.
+            (_, Input::Enter | Input::Cancel, _) => {}
             _ => return Ok(Step::Continue),
         }
         self.ask = Ask::Point;

@@ -15,7 +15,7 @@ const VALVE_BAR: f64 = 3.0;
 const COLDEST_C: f64 = 10.0;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![CommandSpec::new("pipecircuit", "Water Circuits", run).menu(&["Draw", "HVAC", "Water Circuits"]).params(
+    vec![CommandSpec::new("pipecircuit", "Water Circuits", run).report_only().menu(&["Draw", "HVAC", "Water Circuits"]).params(
         "{+ the sizing settings of pipesize; staticHeight? (m, from the vessel to the highest point: no vessel is worked out without it), safetyValve? (bar, default 3), \
          coldest? (°C, default 10) and hottest? (°C, default 80, 40 for chilled water), otherWater? (l, what the generator and the devices hold)} \
          → {circuits: [{service, network, loadKw, flowM3h, lossKpa (the whole loop), supplyKpa, returnKpa, devicesKpa, worst (the supply pipe that ends at its device), returnSupposed, \
@@ -55,7 +55,14 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         let cold = coldest.unwrap_or(COLDEST_C);
         let water_l = c.water_l + other_water.unwrap_or(0.0);
         let vessel = height.map(|height_m| {
-            expansion_vessel(&VesselAsk { water_l, glycol: c.glycol, coldest_c: cold, hottest_c: hot, height_m, valve_bar: valve.unwrap_or(VALVE_BAR) })
+            expansion_vessel(&VesselAsk {
+                water_l,
+                glycol: c.glycol,
+                coldest_c: cold,
+                hottest_c: hot,
+                height_m,
+                valve_bar: valve.unwrap_or(VALVE_BAR),
+            })
         });
         let needs = vessel.as_ref().and_then(|v| v.as_ref().ok()).map(|v| v.volume_l);
         let drawn = c.vessel.map(|(h, l)| {

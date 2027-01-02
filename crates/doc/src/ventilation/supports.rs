@@ -309,7 +309,7 @@ impl Drawing {
             along: d.normalized(),
             width_mm: r.width_mm,
             high_mm: r.height_mm,
-            top_mm: r.low_mm.map(|(l0, l1)| l0.max(l1) + r.height_mm),
+            top_mm: r.low_mm.map(|(l0, l1)| l0 + (l1 - l0) * t + r.height_mm),
             away_mm: on.dist(at) * r.units.mm_per_unit,
         })
     }
@@ -366,7 +366,7 @@ impl Drawing {
                 straight: p.straight_range(),
                 length: p.length,
                 width_mm: p.plan_width_mm(),
-                height_mm: p.outer_diameter_mm() + 2.0 * p.insulation_mm,
+                height_mm: p.section_height_mm(),
                 low_mm: p.level_mm.map(|l| (l, p.end_level_mm.unwrap_or(l))),
                 units: p.units,
                 ends: (a, b),
@@ -399,6 +399,12 @@ impl Drawing {
         if let Some(s) = &supports {
             s.validate()?;
         }
+        if let (Some(s), Some(r)) = (&supports, self.held(h)) {
+            let (x0, x1) = r.straight;
+            if (x1 - x0) * r.units.mm_per_unit / s.spacing_mm.unwrap_or(r.run.starting_spacing_mm()) > MOST {
+                return Err(invalid(format!("A run has at most {MOST} supports: space them out more.")));
+            }
+        }
         let Some(e) = self.entity(h) else { return Ok(false) };
         if let Some(mut p) = duct_of(e) {
             p.supports = supports;
@@ -423,7 +429,10 @@ impl Drawing {
         let along = (b - a).normalized();
         // A block scaled by hand keeps its supports at the same shares of its length.
         let per_unit = a.dist(b) / r.length.max(1e-12);
-        let across = |y: f64| along.perp() * (r.units.to_units(y) * per_unit);
+        // (Across, by the width the block is drawn with.)
+        let Some(EntityKind::Insert(i)) = self.entity(h).map(|e| &e.kind) else { return Vec::new() };
+        let side = Vec2::from_angle(i.rotation).perp() * i.scale.y;
+        let across = |y: f64| side * r.units.to_units(y);
         let sign = if s.flip { -1.0 } else { 1.0 };
         s.positions(r.run, r.straight, r.units)
             .into_iter()

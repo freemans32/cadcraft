@@ -258,10 +258,12 @@ impl crate::Drawing {
     /// The model called `name` (in either language), the drawing's own first.
     pub fn part_entry_named(&self, name: &str) -> Option<PartEntry> {
         let n = name.trim();
-        if let Some(t) = self.part_models.iter().find(|t| t.name.eq_ignore_ascii_case(n)) {
-            return Some(PartEntry { name: t.name.clone(), name_fr: t.name.clone(), category: t.category, user: true, template: t.params.clone() });
-        }
-        standard_part_model_named(n).map(|m| PartEntry::standard(&m))
+        let own = |n: &str| {
+            let t = self.part_models.iter().find(|t| t.name.eq_ignore_ascii_case(n))?;
+            Some(PartEntry { name: t.name.clone(), name_fr: t.name.clone(), category: t.category, user: true, template: t.params.clone() })
+        };
+        // (The drawing's own model wins under the other name of the standard one too.)
+        own(n).or_else(|| standard_part_model_named(n).map(|m| own(m.name).unwrap_or_else(|| PartEntry::standard(&m))))
     }
 
     /// Keeps part `p` as a model called `name` of `category` in the drawing (a model of the same name is replaced).

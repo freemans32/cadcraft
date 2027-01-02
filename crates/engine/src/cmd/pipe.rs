@@ -253,14 +253,17 @@ pub(super) fn pipeadd_unnamed(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let params = pipeadd_params(s, p)?;
     let mut handles = Vec::new();
-    for w in pts.windows(2) {
+    let slant = Slant::read(CMD, p, "steepness", params.level_mm.unwrap_or(0.0), &pts)?;
+    let count = pts.len() - 1 + usize::from(slant.is_some());
+    // The route starts at the source once, and serves its load at its end.
+    let of = |k: usize| PipeParams { source: params.source && k == 0, load_kw: params.load_kw.filter(|_| k + 1 == count), ..params.clone() };
+    for (k, w) in pts.windows(2).enumerate() {
         if let [a, b] = w {
-            handles.push(add_run(s, &params, *a, *b)?.hex());
+            handles.push(add_run(s, &of(k), *a, *b)?.hex());
         }
     }
-    let slant = Slant::read(CMD, p, "steepness", params.level_mm.unwrap_or(0.0), &pts)?;
     if let (Some((slant, dir)), Some(at)) = (slant, pts.last().copied()) {
-        handles.push(add_run(s, &slanted(&slant, &params), at, slant.end(params.units, at, dir))?.hex());
+        handles.push(add_run(s, &slanted(&slant, &of(count - 1)), at, slant.end(params.units, at, dir))?.hex());
     }
     Ok(json!({ "handles": handles }))
 }
@@ -507,7 +510,7 @@ pub(super) fn sizing_param(cmd: &str, p: &Value) -> Result<cadcraft_doc::PipeSiz
         };
     }
     if let Some(w) = word("tube")? {
-        sizing.tube = match w.as_str() {
+        sizing.tube = match w.to_ascii_lowercase().as_str() {
             "multilayer" => SupplyTube::Multilayer,
             "copper" => SupplyTube::Copper,
             "pex" => SupplyTube::Pex,

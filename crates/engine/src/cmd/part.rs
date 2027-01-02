@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
              weight? (kg or null), loss? (kPa at the design flow, or null) | kvs? (m³/h for 1 bar) | equivalentLength? (m of pipe) | zeta? (loss coefficient): the pressure the part \
              loses in a network, the first given in that order, else the kind's indicative one; connections?, insulation? (mm round a Y joint, a header or a manifold, 0 for none), height? (mm or null), length? | width? (mm: L along the pipe, P across); model? a model of the library: the part takes its size, outlets and connections (its tag and its pipe size stay)} → {changed}",
         ),
-        CommandSpec::new("refrigerantcheck", "Check Refrigerant", run_check).menu(&["Draw", "HVAC", "Check Refrigerant"]).params(
+        CommandSpec::new("refrigerantcheck", "Check Refrigerant", run_check).report_only().menu(&["Draw", "HVAC", "Check Refrigerant"]).params(
             "{} → {networks: [{outdoor (an outdoor unit, or the pipe riser the network starts at when its outdoor unit is on another floor), sourceRiser?, risers (the pipe risers it reaches: what the other floors serve is typed on their lines and added to the index), units, index, parts: [{handle, kind, model, units, index, outlets: [{outlet, units, index}], recommended?}], warnings}], unconnected, warnings}: \
              from each outdoor unit the refrigerant pipes, joints, headers and branch boxes are followed to the indoor units (and the air handling units with a \
              direct-expansion coil); the units and the capacity index (cooling kW × 10) are counted at each outlet and below each joint or header, and what is over the \
@@ -101,10 +101,21 @@ fn whole(cmd: &str, p: &Value, key: &str) -> Result<Option<u32>> {
     }
 }
 
-/// The tag a new part of `model` takes: its prefix and the number after the parts of that prefix already drawn.
+/// How many outlets a part of `kind` is given: a header, a manifold or a box has one at least.
+fn outlets_param(cmd: &str, p: &Value, kind: cadcraft_doc::PartKind) -> Result<Option<u32>> {
+    let n = whole(cmd, p, "outlets")?;
+    if n == Some(0) && kind.length_for_outlets_mm(1).is_some() {
+        return Err(bad(cmd, "`outlets` is 1 or more"));
+    }
+    Ok(n)
+}
+
+/// The tag a new part of `model` takes: its prefix and a number past those of that prefix already drawn.
 fn next_tag(d: &Drawing, model: &PartEntry) -> String {
     let prefix = model.tag_prefix();
-    let n = d.model.iter().filter_map(|e| part_of(e)).filter(|p| p.name.starts_with(prefix)).count() + 1;
+    let like = d.model.iter().filter_map(|e| part_of(e)).filter(|p| p.name.starts_with(prefix)).count();
+    let used = d.model.iter().filter_map(|e| part_of(e)).filter_map(|p| p.name.strip_prefix(prefix)?.parse::<u32>().ok());
+    let n = used.max().unwrap_or(0).max(like as u32).saturating_add(1);
     format!("{prefix}{n}")
 }
 
@@ -142,13 +153,14 @@ fn place(
     let name = name.unwrap_or_else(|| next_tag(d, model));
     let mut p = model.params(&name, HvacUnits::of(d));
     let common = s.common_at(&[at]);
-    let (at, angle, on) = match (rotation, pipe_under(d, at, cadcraft_doc::storey_key(&common.xdata))) {
+    let under = pipe_under(d, at, cadcraft_doc::storey_key(&common.xdata));
+    let (at, angle, on) = match (rotation, under) {
         (Some(r), _) => (at, r, None),
         (None, Some((pipe, foot, a, t))) => (foot, a, Some((pipe, t))),
         (None, None) => (at, 0.0, None),
     };
-    // A joint put on a lagged pipe is lagged as it is.
-    if let Some(pipe) = on.and_then(|(h, _)| d.pipe_ends(h)).filter(|_| p.kind.takes_insulation()) {
+    // A joint put on a lagged pipe is lagged as it is, whichever way it is turned.
+    if let Some(pipe) = under.and_then(|u| d.pipe_ends(u.0)).filter(|_| p.kind.takes_insulation()) {
         p.insulation_mm = pipe.0.insulation_mm;
     }
     tweak(&mut p);
@@ -188,7 +200,7 @@ fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
         .transpose()?;
     let (dn, volume, power) = (number(CMD, p, "dn")?, number(CMD, p, "volume")?, number(CMD, p, "power")?);
     let (length, width, label) = (number(CMD, p, "length")?, number(CMD, p, "width")?, number(CMD, p, "labelHeight")?);
-    let outlets = whole(CMD, p, "outlets")?;
+    let outlets = outlets_param(CMD, p, model.kind())?;
     let height = number(CMD, p, "height")?;
     let connections = str_param(p, "connections").map(str::to_string);
     let insulation = insulation_param(CMD, p)?;
@@ -232,7 +244,6 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let (eq_length, zeta) = (clearable(CMD, p, "equivalentLength")?, clearable(CMD, p, "zeta")?);
     let (length, width) = (number(CMD, p, "length")?, number(CMD, p, "width")?);
     let (height, insulation) = (clearable(CMD, p, "height")?, insulation_param(CMD, p)?);
-    let outlets = whole(CMD, p, "outlets")?;
     let d = s.doc()?;
     let mut next = Vec::with_capacity(hs.len());
     for h in &hs {
@@ -270,7 +281,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(v) = super::altitude_param(CMD, p)? {
             pp.bottom_mm = v;
         }
-        if let Some(n) = outlets {
+        if let Some(n) = outlets_param(CMD, p, pp.kind)? {
             pp.outlets = n;
             // The part is as long as its outlets need, unless a length was given: it changes on the drawing as a unit does.
             if length.is_none()
@@ -301,6 +312,7 @@ fn take_model(pp: &mut PartParams, m: &PartEntry) {
         insulation_mm,
         bottom_mm: pp.bottom_mm,
         stand: pp.stand,
+        network: pp.network.clone(),
         ..fresh
     };
 }
@@ -416,7 +428,9 @@ struct PartAddM {
 
 impl PartAddM {
     fn new(s: &Session) -> Self {
-        PartAddM { model: s.last_used.part.model.clone(), ask_model: false, rotation_at: None, anchor: super::Anchor::CENTRE }
+        // The last model used may be one of another drawing's own.
+        let last = Some(&s.last_used.part.model).filter(|m| s.doc().is_ok_and(|d| d.part_entry_named(m).is_some())).cloned();
+        PartAddM { model: last.unwrap_or_else(|| PartLastUsed::default().model), ask_model: false, rotation_at: None, anchor: super::Anchor::CENTRE }
     }
 
     /// Where the part's centre is when the cursor holds its anchor at `at`, the part turned by `rotation`.

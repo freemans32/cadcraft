@@ -180,3 +180,19 @@ fn a_slab_shows_the_face_of_its_top_layer_at_the_size_of_the_drawing() {
     p.set_style(Some(heated.clone()));
     assert_eq!(hatch_of(&p).pattern_lines, tiled.pattern_lines);
 }
+
+#[test]
+fn every_panel_that_covers_some_of_the_ceiling_is_counted_and_none_in_an_opening() {
+    let units = HvacUnits { mm_per_unit: 1.0 };
+    let at = |p: &[(f64, f64)]| p.iter().map(|p| Vec2::new(p.0, p.1)).collect::<Vec<_>>();
+    let layout = PanelLayout { width_mm: 1150.0, ..PanelLayout::default() };
+    let count = |outline: &[(f64, f64)], holes: &[Vec<Vec2>]| layout.lay(&at(outline), holes, units).map(|l| l.count);
+    // A triangle whose tip is on the far edge of the second row.
+    assert_eq!(count(&[(0.0, 0.0), (6000.0, 0.0), (1000.0, 2300.0)], &[]), Some(2));
+    let room = [(0.0, 0.0), (6000.0, 0.0), (6000.0, 4600.0), (0.0, 4600.0)];
+    let whole = count(&room, &[]).unwrap();
+    let hole = at(&[(0.0, 1150.0), (6000.0, 1150.0), (6000.0, 2300.0), (0.0, 2300.0)]);
+    assert_eq!(count(&room, &[hole]), Some(whole - 1));
+    // Very long and a hair wide: refused, not laid.
+    assert_eq!(count(&[(0.0, 0.0), (6.0e11, 0.0), (6.0e11, 0.001), (0.0, 0.001)], &[]), None);
+}

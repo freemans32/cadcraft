@@ -695,9 +695,43 @@ impl crate::Drawing {
         self.add(space, common, EntityKind::Insert(insert))
     }
 
-    /// Gives part `h` the parameters `p`, redrawing it in place.
+    /// The pipes that end at part `h`, in their line, and where each would end for a part `length_mm` long: the pipe, its grip, the point.
+    fn pipes_at_part(&self, h: crate::Handle, length_mm: f64) -> Vec<(crate::Handle, usize, Vec2)> {
+        let Some(e) = self.entity(h) else { return Vec::new() };
+        let (EntityKind::Insert(i), Some(old)) = (&e.kind, part_of(e)) else { return Vec::new() };
+        if !old.kind.is_inline() || (old.length_mm - length_mm).abs() < 0.01 {
+            return Vec::new();
+        }
+        let (at, dir) = (i.insert.xy(), Vec2::from_angle(i.rotation));
+        let half = |mm: f64| old.units.to_units(mm / 2.0) * i.scale.x;
+        let (storey, tol) = (crate::storey_key(&e.common.xdata), old.units.to_units(1.0));
+        let mut out = Vec::new();
+        for x in self.model.iter().filter(|x| crate::storey_key(&x.common.xdata) == storey) {
+            let Some((_, a, b)) = self.pipe_ends(x.handle).filter(|(p, _, _)| !p.is_vertical()) else { continue };
+            for (grip, end, other) in [(0, a, b), (2, b, a)] {
+                for side in [1.0, -1.0] {
+                    let way = dir * side;
+                    // It starts at the edge and goes away from the part.
+                    if end.dist(at + way * half(old.length_mm)) <= tol && (other - end).normalized().dot(way) > 0.99 {
+                        out.push((x.handle, grip, at + way * half(length_mm)));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Gives part `h` the parameters `p`, redrawing it in place; the pipes it is in the line of still meet it when its length changes.
     pub fn regenerate_part(&mut self, h: crate::Handle, p: &PartParams) -> Result<()> {
         let pieces = p.generate()?;
+        for (pipe, grip, to) in self.pipes_at_part(h, p.length_mm) {
+            let (_, a, b) = self.pipe_ends(pipe).ok_or(crate::DocError::NoEntity(pipe))?;
+            let (end, other) = if grip == 0 { (a, b) } else { (b, a) };
+            // (Past its other end, the pipe would turn round.)
+            if (other - to).dot(other - end) <= 0.0 || !self.stretch_pipe_grip(pipe, grip, to)? {
+                return Err(invalid("The pipe beside the part is too short for that length."));
+            }
+        }
         let e = self.entity(h).ok_or(crate::DocError::NoEntity(h))?;
         let tags = xdata::replace(PART_APP, &e.common.xdata, p.to_xdata()?);
         self.regenerate_hvac(h, pieces, tags)?;
@@ -785,6 +819,7 @@ fn symbol(kind: PartKind, l: f64, w: f64, outlets: u32) -> Vec<EntityKind> {
 fn valve_symbol(kind: PartKind, l: f64, w: f64) -> Vec<EntityKind> {
     let mut v = vec![bowtie(l, w)];
     match kind {
+        PartKind::IsolationValve => {}
         // A bar across the body.
         PartKind::ButterflyValve => v.push(line((0.0, -w * 0.75), (0.0, w * 0.75))),
         // A flap: the triangle that seats on a bar.
@@ -898,11 +933,23 @@ fn instrument_symbol(kind: PartKind, l: f64, w: f64) -> Vec<EntityKind> {
     match kind {
         PartKind::Thermometer => vec![circle((0.0, 0.0), r), text_in((0.0, 0.0), h, "T")],
         PartKind::PressureGauge => vec![circle((0.0, 0.0), r), text_in((0.0, 0.0), h, "P")],
-        PartKind::FlowMeter => vec![circle((0.0, 0.0), r), text_in((0.0, 0.0), h, "Q")],
+        PartKind::FlowMeter => {
+            let mut v = vec![circle((0.0, 0.0), r), text_in((0.0, 0.0), h, "Q")];
+            v.extend(to_the_pipe(l, r));
+            v
+        }
         PartKind::Sensor => vec![circle((0.0, 0.0), r), line((-r, 0.0), (r, 0.0)), line((0.0, r), (0.0, r * 1.8))],
         // An energy meter: a box with the pipe going through it.
         _ => vec![rect(0.0, 0.0, l / 2.0, w / 2.0), text_in((0.0, 0.0), w * 0.45, "kWh")],
     }
+}
+
+/// The pipe from each end of a part `l` long to its body, which stops `r` from its middle.
+fn to_the_pipe(l: f64, r: f64) -> Vec<EntityKind> {
+    if l / 2.0 - r <= 1e-6 * l {
+        return Vec::new();
+    }
+    vec![line((-l / 2.0, 0.0), (-r, 0.0)), line((r, 0.0), (l / 2.0, 0.0))]
 }
 
 fn pump_symbol(kind: PartKind, l: f64, w: f64) -> Vec<EntityKind> {
@@ -911,9 +958,13 @@ fn pump_symbol(kind: PartKind, l: f64, w: f64) -> Vec<EntityKind> {
         let r = (l / 4.0).min(w / 2.0);
         let mut v = one(-r, r);
         v.extend(one(r, r));
+        v.extend(to_the_pipe(l, 2.0 * r));
         v
     } else {
-        one(0.0, l.min(w) / 2.0)
+        let r = l.min(w) / 2.0;
+        let mut v = one(0.0, r);
+        v.extend(to_the_pipe(l, r));
+        v
     }
 }
 

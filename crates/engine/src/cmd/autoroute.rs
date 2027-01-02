@@ -47,7 +47,7 @@ impl Laid {
                 let (wide, tall) = duct_section(p);
                 (wide + round, tall + round)
             }
-            Laid::Pipe(p) => (p.plan_width_mm(), p.outer_diameter_mm().max(p.gas_dn_mm).max(p.gas2_dn_mm) + 2.0 * p.insulation_mm),
+            Laid::Pipe(p) => (p.plan_width_mm(), p.section_height_mm()),
         }
     }
 

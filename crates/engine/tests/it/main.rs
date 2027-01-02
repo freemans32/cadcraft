@@ -276,6 +276,7 @@ mod pipecircuit;
 mod projectsteps;
 mod wallholes;
 mod pipe;
+mod pipe_review;
 mod pipe_riser;
 mod pline_arc_xline_options;
 mod plot_offset_reset;

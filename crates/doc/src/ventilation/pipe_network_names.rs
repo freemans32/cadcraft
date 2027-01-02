@@ -6,7 +6,7 @@
 use cadcraft_geom::Vec2;
 
 use super::pipe_riser::in_shaft;
-use super::{NetworkStyle, PartParams, PipeLeg, PipeParams, PipeService, invalid, part_of, pipe_riser_of, same_network};
+use super::{NetworkStyle, PipeLeg, PipeParams, PipeService, invalid, part_of, pipe_riser_of, same_network};
 use crate::{Handle, Result, storey_key};
 
 /// How close two ends are to be one point, mm (as the networks are read for sizing).
@@ -91,7 +91,7 @@ fn is_auto_name(name: &str) -> bool {
     let prefix = &t[..t.len() - digits.len()];
     !digits.is_empty()
         && digits.chars().all(|c| c.is_ascii_digit())
-        && ["CHW", "HW", "CO", "COND", "REF"].iter().any(|p| p.eq_ignore_ascii_case(prefix))
+        && ["CHW", "HW", "CO", "COND", "REF", "GN", "GP", "AC"].iter().any(|p| p.eq_ignore_ascii_case(prefix))
 }
 
 /// The one name a network gets when it has several, because joined networks that were named one by one are one network now: the only name a
@@ -106,6 +106,14 @@ fn merged_name(names: &[String]) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn any(_: &str) -> bool {
+    true
+}
+
+fn unnamed(n: &str) -> bool {
+    n.trim().is_empty()
 }
 
 impl crate::Drawing {
@@ -170,8 +178,10 @@ impl crate::Drawing {
         let risers = self.pipe_risers();
         for (_, riser, outline) in &risers {
             for line in &riser.lines {
-                let same = riser.lines.iter().filter(|l| l.service == line.service).count();
-                if same != 1 && !(same == 2 && line.service.has_legs()) {
+                let same: Vec<_> = riser.lines.iter().filter(|l| l.service == line.service).map(|l| l.leg).collect();
+                // (One, or a supply and its return.)
+                let one = same.len() == 1 || (line.service.has_legs() && matches!(same.as_slice(), [a, b] if a != b));
+                if !one {
                     continue;
                 }
                 let touching: Vec<usize> = runs
@@ -204,7 +214,7 @@ impl crate::Drawing {
         let comp_of_run = |i: usize, parent: &mut Vec<usize>| index_of_root.get(&find(parent, i)).copied();
         // The parts: on the network of the pipe they touch (in the line of it), or of the nearest pipe they sit on.
         for e in self.model.iter() {
-            let Some(part) = part_of(e).filter(|p: &PartParams| !p.kind.is_refrigerant() || p.kind.is_inline()) else { continue };
+            let Some(part) = part_of(e) else { continue };
             let crate::EntityKind::Insert(ins) = &e.kind else { continue };
             let at = Vec2::new(ins.insert.x, ins.insert.y);
             let reach = part.units.to_units(part.length_mm.max(part.width_mm)) / 2.0;
@@ -253,13 +263,13 @@ impl crate::Drawing {
         Ok(comps)
     }
 
-    /// Sets what is the network of a member: writes `name` on every pipe, part and riser line of `comp` that has none (`overwrite` false) or on
-    /// all of them. Returns how many were changed. Best effort: an object that cannot be redrawn (a scaled one) is skipped.
-    fn write_network_name(&mut self, comp: &Component, name: &str, overwrite: bool) -> usize {
+    /// Sets what is the network of a member: writes `name` on every pipe, part and riser line of `comp` whose own name `takes`
+    /// it (none yet, or any). Returns how many were changed. Best effort: an object that cannot be redrawn (a scaled one) is skipped.
+    fn write_network_name(&mut self, comp: &Component, name: &str, takes: impl Fn(&str) -> bool) -> usize {
         let mut changed = 0;
         for h in &comp.pipes {
             if let Some((mut p, ..)) = self.pipe_ends(*h)
-                && (overwrite || p.network.trim().is_empty())
+                && (takes(&p.network))
                 && p.network != name
             {
                 p.network = name.to_string();
@@ -270,7 +280,7 @@ impl crate::Drawing {
         }
         for h in &comp.parts {
             if let Some(mut p) = self.entity(*h).and_then(|e| part_of(e))
-                && (overwrite || p.network.trim().is_empty())
+                && (takes(&p.network))
                 && p.network != name
             {
                 p.network = name.to_string();
@@ -288,7 +298,7 @@ impl crate::Drawing {
             for (h, k) in &comp.lines {
                 if *h == rh
                     && let Some(line) = r.lines.get_mut(*k)
-                    && (overwrite || line.network.trim().is_empty())
+                    && (takes(&line.network))
                     && line.network != name
                 {
                     line.network = name.to_string();
@@ -315,10 +325,10 @@ impl crate::Drawing {
         let (mut changed, mut warnings) = (0, Vec::new());
         for c in &comps {
             match c.names.as_slice() {
-                [name] => changed += self.write_network_name(c, name, false),
+                [name] => changed += self.write_network_name(c, name, unnamed),
                 [] => {}
                 many => match merged_name(many) {
-                    Some(name) => changed += self.write_network_name(c, &name, true),
+                    Some(name) => changed += self.write_network_name(c, &name, any),
                     None => warnings.push(format!("a network is named {}: the names are kept", many.join(" and "))),
                 },
             }
@@ -363,7 +373,7 @@ impl crate::Drawing {
         }
         for (i, name) in &plans {
             if let Some(c) = comps.get(*i) {
-                self.write_network_name(c, name, true);
+                self.write_network_name(c, name, any);
             }
         }
         self.refresh_network_layers();
@@ -386,7 +396,7 @@ impl crate::Drawing {
         let name = self.network_style(name).map_or_else(|| name.to_string(), |s| s.name.clone());
         let mut changed = 0;
         for c in comps.iter().filter(|c| hit(c)) {
-            changed += self.write_network_name(c, &name, true);
+            changed += self.write_network_name(c, &name, any);
         }
         self.refresh_network_layers();
         self.refresh_network_legends();
@@ -433,7 +443,7 @@ impl crate::Drawing {
         let mut changed = 0;
         for c in &comps {
             if c.names.iter().any(|n| same_network(n, from)) {
-                changed += self.write_network_name(c, &to, true);
+                changed += self.write_network_name(c, &to, |n| same_network(n, from));
             }
         }
         if old.is_some() && !same_network(from, &to) {
