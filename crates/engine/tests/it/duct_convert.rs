@@ -999,3 +999,124 @@ fn a_run_asked_for_alone_is_the_only_one_made_and_only_its_lines_go() {
         assert!(after.len() == 1 && after[0]["a"][1].as_f64() > Some(1000.0), "{after:?}");
     }
 }
+
+/// Makes all that is drawn a block `name` based at the origin, with one reference there.
+fn all_in_block(s: &mut Session, name: &str) {
+    let all: Vec<String> = s.doc().unwrap().model.iter().filter(|e| e.common.visible).map(|e| e.handle.hex()).collect();
+    s.execute("select", &json!({ "handles": all })).unwrap();
+    s.execute("block", &json!({ "name": name, "base": [0, 0] })).unwrap();
+}
+
+fn rectangle(x: f64, y: f64, w: f64, h: f64) -> [([f64; 2], [f64; 2]); 4] {
+    [([x, y], [x + w, y]), ([x + w, y], [x + w, y + h]), ([x + w, y + h], [x, y + h]), ([x, y + h], [x, y])]
+}
+
+#[test]
+fn an_empty_list_of_picked_references_converts_none() {
+    let mut s = metric_on("EXT");
+    lines(&mut s, &rectangle(0.0, 0.0, 300.0, 300.0));
+    all_in_block(&mut s, "Grille");
+    let ask = |only: Value| json!({ "blocks": [{ "name": "Grille", "as": "supplyTerminal", "only": only }], "preview": true });
+    assert_eq!(s.execute("ductconvert", &ask(json!([]))).unwrap()["objects"], json!(0));
+    assert_eq!(s.execute("ductconvert", &ask(json!(null))).unwrap()["objects"], json!(1));
+    assert!(s.execute("ductconvert", &ask(json!("AB"))).is_err(), "not a list");
+}
+
+#[test]
+fn runs_with_the_same_middle_are_edited_apart() {
+    let mut s = metric_on("EXT");
+    // Two ducts crossing at their middles.
+    lines(
+        &mut s,
+        &[
+            ([-3000.0, -100.0], [3000.0, -100.0]),
+            ([-3000.0, 100.0], [3000.0, 100.0]),
+            ([-157.5, -4000.0], [-157.5, 4000.0]),
+            ([157.5, -4000.0], [157.5, 4000.0]),
+        ],
+    );
+    let seen = s.execute("ductconvert", &json!({ "layer": "EXT", "preview": true })).unwrap();
+    let keys: std::collections::HashSet<&str> = seen["list"].as_array().unwrap().iter().filter_map(|r| r["key"].as_str()).collect();
+    assert_eq!(keys.len(), seen["list"].as_array().unwrap().len(), "each run has its own name: {seen}");
+}
+
+#[test]
+fn changing_the_air_of_a_run_keeps_its_height() {
+    let mut s = metric_on("EXT");
+    lines(&mut s, &[([0.0, 0.0], [5000.0, 0.0]), ([0.0, 600.0], [5000.0, 600.0])]);
+    let layer = json!([{ "name": "EXT", "as": "rect", "height": 250 }]);
+    let seen = s.execute("ductconvert", &json!({ "layers": layer, "preview": true })).unwrap();
+    let key = seen["list"][0]["key"].clone();
+    let edited = s.execute("ductconvert", &json!({ "layers": layer, "preview": true, "edits": [{ "key": key, "air": "extract" }] })).unwrap();
+    assert_eq!(edited["list"][0]["size"], seen["list"][0]["size"]);
+}
+
+#[test]
+fn a_long_edge_facing_two_pieces_gives_two_ducts() {
+    let mut s = metric_on("EXT");
+    lines(&mut s, &[([0.0, 0.0], [9000.0, 0.0]), ([0.0, 250.0], [4000.0, 250.0]), ([5000.0, 250.0], [9000.0, 250.0])]);
+    let seen = s.execute("ductconvert", &json!({ "layers": [{ "name": "EXT", "as": "round" }], "preview": true })).unwrap();
+    let length: f64 = runs(&seen).iter().map(|r| r.1).sum();
+    assert!(length > 7.9, "both pieces are ducts: {seen}");
+    assert_eq!(seen["unrecognized"], json!(0), "{seen}");
+}
+
+#[test]
+fn a_pipe_is_cut_where_a_branch_ends_on_it() {
+    let mut s = metric_on("EF");
+    lines(&mut s, &[([0.0, 0.0], [6000.0, 0.0]), ([3000.0, 0.0], [3000.0, 2000.0])]);
+    let seen = s.execute("ductconvert", &json!({ "layers": [{ "name": "EF", "as": "coldWater" }], "preview": true })).unwrap();
+    assert_eq!(seen["list"].as_array().unwrap().len(), 3, "the trunk is two runs: {seen}");
+}
+
+#[test]
+fn a_block_turned_by_any_angle_has_its_own_size_and_angle() {
+    let size = |turn: f64| {
+        let mut s = metric_on("EXT");
+        lines(&mut s, &rectangle(0.0, 0.0, 1200.0, 400.0));
+        all_in_block(&mut s, "CTA");
+        s.execute("insert", &json!({ "name": "CTA", "at": [5000, 5000], "rotation": turn })).unwrap();
+        let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": "CTA", "as": "doubleFlow" }] })).unwrap();
+        assert_eq!(done["problems"], json!([]), "{done}");
+        let d = s.doc().unwrap();
+        // (The last one: the reference put at the angle.)
+        let h = cadcraft_doc::Handle::parse_hex(done["handles"].as_array().unwrap().last().unwrap().as_str().unwrap()).unwrap();
+        let cadcraft_doc::EntityKind::Insert(i) = &d.entity(h).unwrap().kind else { panic!("a block") };
+        let b = d
+            .block(&i.block)
+            .unwrap()
+            .entities
+            .iter()
+            .fold(cadcraft_doc::geom::Bounds2::EMPTY, |a, e| a.union(&cadcraft_doc::entity_bounds(d, e, 0)));
+        (b.max.x - b.min.x, b.max.y - b.min.y)
+    };
+    let (a, b) = (size(0.0), size(30.0));
+    assert!((a.0 - b.0).abs() < 2.0 && (a.1 - b.1).abs() < 2.0, "turned, it is as big: {a:?} {b:?}");
+}
+
+#[test]
+fn what_is_drawn_beside_a_duct_in_a_block_stays_on_screen() {
+    let mut s = metric_on("GAINE SOUFFLAGE");
+    lines(&mut s, &[([0.0, 0.0], [5000.0, 0.0]), ([0.0, 250.0], [5000.0, 250.0])]);
+    s.execute("layer.new", &json!({ "name": "MOBILIER", "current": true })).unwrap();
+    lines(&mut s, &rectangle(1000.0, 3000.0, 800.0, 600.0));
+    all_in_block(&mut s, "ENSEMBLE");
+    let done = s.execute("ductconvert", &json!({ "layers": ["GAINE SOUFFLAGE"], "hide": true })).unwrap();
+    assert!(!done["handles"].as_array().unwrap().is_empty(), "{done}");
+    let d = s.doc().unwrap();
+    let shown = d.model.iter().any(|e| e.common.visible && matches!(&e.kind, cadcraft_doc::EntityKind::Insert(i) if i.block == "ENSEMBLE"));
+    assert!(shown, "the furniture of the block was not converted");
+    let inside: Vec<bool> = d.block("ENSEMBLE").unwrap().entities.iter().map(|e| e.common.visible).collect();
+    assert_eq!(inside.iter().filter(|v| !**v).count(), 2, "only the two edges of the duct are hidden: {inside:?}");
+}
+
+#[test]
+fn the_lines_of_a_cable_are_hidden_once_it_is_made() {
+    let mut s = metric_on("CFO");
+    lines(&mut s, &[([0.0, 0.0], [5000.0, 0.0]), ([5000.0, 0.0], [5000.0, 3000.0])]);
+    let before: Vec<_> = s.doc().unwrap().model.iter().map(|e| e.handle).collect();
+    let done = s.execute("ductconvert", &json!({ "layers": [{ "name": "CFO", "as": "cable:power", "size": 2.5 }], "hide": true })).unwrap();
+    assert_eq!(done["problems"], json!([]));
+    let d = s.doc().unwrap();
+    assert!(before.iter().all(|h| !d.entity(*h).unwrap().common.visible), "the cable replaces them");
+}

@@ -193,6 +193,30 @@ impl crate::Drawing {
         e.kind.grips()
     }
 
+    /// Puts the block of run `h` at `at`, turned `rotation`, and draws it again there with `draw`; where that is refused, the block goes back where it was.
+    pub(in crate::ventilation) fn relay_run(
+        &mut self,
+        h: crate::Handle,
+        at: Vec2,
+        rotation: f64,
+        draw: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<bool> {
+        let Some(EntityKind::Insert(before)) = self.entity(h).map(|e| e.kind.clone()) else { return Ok(false) };
+        let place = |d: &mut Self, at: cadcraft_geom::Vec3, rotation: f64| {
+            d.modify_entity(h, |e| {
+                if let EntityKind::Insert(ins) = &mut e.kind {
+                    (ins.insert, ins.rotation) = (at, rotation);
+                }
+            })
+        };
+        place(self, v3(at), rotation)?;
+        if let Err(e) = draw(self) {
+            place(self, before.insert, before.rotation)?;
+            return Err(e);
+        }
+        Ok(true)
+    }
+
     /// Drags grip `index` of duct `h` (see [`Self::entity_grips`]) to `to`, redrawing the run.
     /// `Ok(false)` when `h` is not a duct, the grip does not exist or the run would be degenerate.
     /// Gaps, jogs and steps measured from the start follow an end that moves; those that no
@@ -264,12 +288,12 @@ impl crate::Drawing {
             _ => (a, to),
         };
         let units = p.units.mm_per_unit;
-        let len = na.dist(nb);
-        if i.scale.x <= 0.0 || len * i.scale.x * units < 1.0 {
+        if i.scale.x <= 0.0 || na.dist(nb) * units < 1.0 {
             return Ok(false);
         }
-        let old_mm = p.length * i.scale.x * units;
-        let new_mm = len * i.scale.x * units;
+        // In the block's own lengths, as what is marked along the run.
+        let len = na.dist(nb) / i.scale.x;
+        let (old_mm, new_mm) = (p.length * units, len * units);
         if index != 1 {
             let dl = if index == 0 { new_mm - old_mm } else { 0.0 };
             p.gaps_mm = p.gaps_mm.iter().map(|g| [g[0] + dl, g[1] + dl]).filter(|g| g[0] >= 0.0 && g[1] <= new_mm).collect();
@@ -285,18 +309,15 @@ impl crate::Drawing {
                 .map(|j| DuctJog { centre_mm: j.centre_mm + dl, ..*j })
                 .filter(|j| j.elbows_mm()[0] >= 0.0 && j.elbows_mm()[3] <= new_mm)
                 .collect();
-            p.steps = p.steps.iter().map(|s| DuctStep { at_mm: s.at_mm + dl, ..*s }).filter(|s| s.at_mm >= 0.0 && s.at_mm <= new_mm).collect();
+            p.steps = p
+                .steps
+                .iter()
+                .map(|s| DuctStep { at_mm: s.at_mm + dl, ..*s })
+                .filter(|s| s.at_mm >= 0.0 && s.at_mm + s.shift_mm.abs() <= new_mm)
+                .collect();
         }
         p.length = len;
-        let rotation = (nb - na).angle();
-        self.modify_entity(h, |e| {
-            if let EntityKind::Insert(ins) = &mut e.kind {
-                ins.insert = v3(na);
-                ins.rotation = rotation;
-            }
-        })?;
-        self.regenerate_duct(h, &p)?;
-        Ok(true)
+        self.relay_run(h, na, (nb - na).angle(), |d| d.regenerate_duct(h, &p))
     }
 
     /// Cuts the duct under `at` in two, when `at` is inside it and not at an end, so a branch can
@@ -307,7 +328,8 @@ impl crate::Drawing {
         let Some(cut) = interior_cut(a, b, p.units.to_units(p.plan_width_mm()), at, tol) else { return Ok(None) };
         let common = self.entity(h).ok_or(crate::DocError::NoEntity(h))?.common.clone();
         // The stretches it passes under stay where they were, each on the part it lies on.
-        let cut_mm = a.dist(cut) * p.units.mm_per_unit;
+        let first_len = a.dist(cut);
+        let cut_mm = first_len * p.units.mm_per_unit;
         let rest_mm = cut.dist(b) * p.units.mm_per_unit;
         let clip = |g: &[f64; 2], lo: f64, hi: f64| {
             let (f, t) = (g[0].max(lo), g[1].min(hi));
@@ -332,9 +354,24 @@ impl crate::Drawing {
                 .collect()
         };
         // A run that slopes is cut at the height it has there.
-        let at_cut = p.end_level_mm.and_then(|_| p.altitude_along_mm(a.dist(cut)));
+        let at_cut = p.end_level_mm.and_then(|_| p.altitude_along_mm(first_len));
+        // The elbow and the cone stay at the end they are at, when that part has room for them: nothing is at the cut.
+        let (trim0, trim1) = (Some(p.trim_start_mm).filter(|t| *t < cut_mm), Some(p.trim_end_mm).filter(|t| *t < rest_mm));
+        let elbow_at = |at_end: bool, fits: bool| p.elbow.filter(|e| fits && e.at_end == at_end);
+        let reducer_at = |at_end: bool| {
+            let r = p.reducer.filter(|r| r.at_end == at_end);
+            (r, r.and(p.reducer_len_mm), r.and(p.reducer_shape))
+        };
+        let (near, far) = (reducer_at(false), reducer_at(true));
         let first = DuctParams {
-            length: a.dist(cut),
+            length: first_len,
+            elbow: elbow_at(false, trim0.is_some()),
+            trim_start_mm: trim0.unwrap_or(0.0),
+            trim_end_mm: 0.0,
+            cap_end: false,
+            reducer: near.0,
+            reducer_len_mm: near.1,
+            reducer_shape: near.2,
             end_level_mm: at_cut,
             gaps_mm: p.gaps_mm.iter().filter_map(|g| clip(g, 0.0, cut_mm)).collect(),
             covers: covers_in(0.0, cut_mm),
@@ -346,6 +383,15 @@ impl crate::Drawing {
             ..p.clone()
         };
         let second_params = DuctParams {
+            elbow: elbow_at(true, trim1.is_some()),
+            trim_start_mm: 0.0,
+            trim_end_mm: trim1.unwrap_or(0.0),
+            cap_start: false,
+            reducer: far.0,
+            reducer_len_mm: far.1,
+            reducer_shape: far.2,
+            // The length added by hand is counted once, on the first part.
+            extra_m: 0.0,
             level_mm: at_cut.or(p.level_mm),
             gaps_mm: p.gaps_mm.iter().filter_map(|g| clip(g, cut_mm, cut_mm + rest_mm)).collect(),
             covers: covers_in(cut_mm, cut_mm + rest_mm),

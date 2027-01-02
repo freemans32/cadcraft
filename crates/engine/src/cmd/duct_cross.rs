@@ -71,12 +71,18 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({ "cleared": clear(s, &hs)? }));
     }
     let (under, over) = (handle(CMD, p, "under")?, handle(CMD, p, "over")?);
-    let (Some(under), Some(over)) = (under, over) else {
-        return Ok(json!({ "crossings": crossings_json(&s.doc()?.duct_crossings()) }));
+    let (under, over) = match (under, over) {
+        (Some(under), Some(over)) => (under, over),
+        (None, None) => return Ok(json!({ "crossings": crossings_json(&s.doc()?.duct_crossings()) })),
+        _ => return Err(bad(CMD, "give both `under` and `over`, or neither to list the crossings")),
     };
     let clearance =
         p.get("clearance").map_or(Some(CLEARANCE_MM), Value::as_f64).ok_or_else(|| bad(CMD, "`clearance` must be a number of millimetres"))?;
-    let way = match p.get("jog").and_then(Value::as_str).map(|t| t.trim().to_ascii_lowercase()).as_deref() {
+    let word = match p.get("jog") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().ok_or_else(|| bad(CMD, "`jog` is under, over or none"))?.trim().to_ascii_lowercase()),
+    };
+    let way = match word.as_deref() {
         None | Some("" | "none" | "no") => None,
         Some("under") => Some(true),
         Some("over") => Some(false),

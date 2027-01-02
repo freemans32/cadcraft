@@ -305,6 +305,7 @@ mod query_entities;
 mod quickcalc;
 mod duct_noise;
 mod autoroute;
+mod duct_review;
 mod ductpieces;
 mod etransmit;
 mod gbxml;

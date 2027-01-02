@@ -37,14 +37,21 @@ pub(super) fn is_terminal(d: &Drawing, e: &Entity, layer: &str, mm: f64) -> bool
     }
     let Some(b) = d.block(&i.block) else { return false };
     let mut all = Bounds::EMPTY;
-    for x in b.entities.iter().filter(|x| !matches!(x.kind, EntityKind::Text(_) | EntityKind::MText(_))) {
+    for x in b.entities.iter().filter(|x| !is_text(x)) {
         all = all.union(&entity_bounds(d, x, 0));
     }
     if all.is_empty() {
         return false;
     }
     let (w, h) = ((all.max.x - all.min.x) * i.scale.x.abs() * mm, (all.max.y - all.min.y) * i.scale.y.abs() * mm);
-    TERMINAL_MM.contains(&w) && TERMINAL_MM.contains(&h) && w.max(h) <= LONGEST * w.min(h) && (framed(d, &i.block, &all, 0) || !i.block.starts_with('*') && has_body(d, &i.block, &all, mm))
+    TERMINAL_MM.contains(&w)
+        && TERMINAL_MM.contains(&h)
+        && w.max(h) <= LONGEST * w.min(h)
+        && (framed(d, &i.block, &all, 0) || !i.block.starts_with('*') && has_body(d, &i.block, &all, mm))
+}
+
+fn is_text(e: &Entity) -> bool {
+    matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))
 }
 
 /// Whether the block has a closed outline or a circle as big as `all`, itself or in a block it holds.
@@ -61,7 +68,7 @@ fn framed(d: &Drawing, block: &str, all: &Bounds, depth: u8) -> bool {
             EntityKind::Circle(_) => big(),
             EntityKind::Insert(i) if depth < 3 && big() => {
                 let mut own = Bounds::EMPTY;
-                for x in d.block(&i.block).into_iter().flat_map(|b| b.entities.iter()) {
+                for x in d.block(&i.block).into_iter().flat_map(|b| b.entities.iter()).filter(|x| !is_text(x)) {
                     own = own.union(&entity_bounds(d, x, 0));
                 }
                 !own.is_empty() && framed(d, &i.block, &own, depth + 1)
@@ -74,5 +81,5 @@ fn framed(d: &Drawing, block: &str, all: &Bounds, depth: u8) -> bool {
 /// Whether a block is a label: a text, with little around it.
 pub(super) fn is_tag(d: &Drawing, block: &str) -> bool {
     let Some(b) = d.block(block) else { return false };
-    b.entities.len() <= TAG_OBJECTS && b.entities.iter().any(|e| matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_)))
+    b.entities.len() <= TAG_OBJECTS && b.entities.iter().any(|e| is_text(e))
 }

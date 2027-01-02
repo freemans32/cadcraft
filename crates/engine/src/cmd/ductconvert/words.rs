@@ -1,10 +1,10 @@
 //! What the names of layers and blocks and the texts of a plan say: the air, the kind of object, the size, the altitude, the flow.
 
-use cadcraft_doc::says;
 use super::lines::cross;
 use super::lines::dir;
 use super::lines::distance;
 use super::{Block, Make, Seg};
+use cadcraft_doc::says;
 use cadcraft_geom::Vec2;
 
 /// Whether a layer's name says it holds ducts: an air (« Soufflage », « Reprise »…) or ducts, and nothing of pipes or wiring.
@@ -395,9 +395,10 @@ pub(super) fn flow_in(text: &str) -> Option<f64> {
     let before = ["m³/h", "m3/h", "m^3/h"].iter().find_map(|u| text.split_once(u))?.0;
     // The last number before the unit (`A.S-ø250-Ai:2.78-630 m³/h` → 630); the unit may be on the next line.
     let before = before.trim_end().trim_end_matches("\\P").trim_end();
-    let start =
-        before.rfind(|c: char| !c.is_ascii_digit()).map_or(0, |j| j + before.get(j..).and_then(|t| t.chars().next()).map_or(1, char::len_utf8));
-    leading_number(before.get(start..)?).filter(|q| *q > 0.0 && *q < 1.0e6)
+    let start = before
+        .rfind(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','))
+        .map_or(0, |j| j + before.get(j..).and_then(|t| t.chars().next()).map_or(1, char::len_utf8));
+    leading_number(before.get(start..)?.trim_start_matches(['.', ','])).filter(|q| *q > 0.0 && *q < 1.0e6)
 }
 
 /// The refrigerant tubes a label gives, in inches (`3/8" - 5/8"`): the liquid, then the gas.

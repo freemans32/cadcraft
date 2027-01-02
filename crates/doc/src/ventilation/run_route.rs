@@ -87,6 +87,12 @@ impl Bar {
         side(p) != side(q) && along < 0.8 && nearest(self.a, self.b, p, q).0 < self.keep
     }
 
+    /// Whether an elbow at `p` would be in the wall: one on the slant to the search may be gone through both ways, not turned in.
+    fn holds(&self, p: Vec2) -> bool {
+        let far = nearest(self.a, self.b, p, p).0;
+        self.wall.is_some_and(|half| far < self.keep && !self.ends.iter().flatten().any(|(_, d)| *d > half && far >= *d - 1e-6))
+    }
+
     /// Whether a run from `p` to `q` is kept out.
     fn stops(&self, p: Vec2, q: Vec2) -> bool {
         let far = nearest(self.a, self.b, p, q).0;
@@ -134,6 +140,9 @@ impl Lines {
         at.extend(ends.iter().flat_map(|e| [of(*e) - costs.leg, of(*e) + costs.leg]));
         let out = |x: f64| (lo - x).max(x - hi).max(0.0);
         at.retain(|x| out(*x) <= costs.reach);
+        // (each line once: many things in a row give the same one)
+        at.sort_by(f64::total_cmp);
+        at.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
         at.sort_by(|x, y| out(*x).total_cmp(&out(*y)));
         at.truncate(MAX_LINES);
         // The ends' own lines win over one a hair away from them.
@@ -193,7 +202,7 @@ fn search(bars: &[Bar], ends: [Vec2; 2], costs: &Costs) -> Option<Vec<Vec2>> {
             let Some(q) = point(nx, ny) else { continue };
             let near = if way { ys.near.get(y) } else { xs.near.get(x) };
             let near = || near.into_iter().flatten().filter_map(|i| bars.get(*i));
-            if near().any(|b| b.stops(p, q)) {
+            if near().any(|b| b.stops(p, q) || (way != along_x && b.holds(p))) {
                 continue;
             }
             let through = near().filter(|b| b.wall.is_some() && b.crossed(p, q)).count() as f64;

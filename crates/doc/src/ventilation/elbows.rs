@@ -27,7 +27,7 @@ const MIN_TURN_DEG: f64 = 10.0;
 const MAX_TURN_DEG: f64 = 170.0;
 
 /// What the elbows and the reducers need to know of a run, which is a duct or a pipe.
-trait RunParams {
+pub(super) trait RunParams {
     /// The radius of the axis through a bend, as a multiple of the run's width.
     const ELBOW_RADIUS_PER_WIDTH: f64;
     /// The same of the tight elbow made where a run is too short for a usual one: none is made otherwise.
@@ -272,7 +272,7 @@ fn carry_pieces(
             done[cur] = true;
             out[cur] = (used, enter);
             let (_, t0, t1) = next[cur];
-            let straight = (runs[cur].params.length * mm_per_unit - t0 - t1).max(0.0);
+            let straight = (runs[cur].params.length * mm_per_unit - t0 - t1).max(0.0).hypot(runs[cur].params.rise_mm());
             let leaves = (used + straight) % runs[cur].params.piece_spacing_mm();
             let Some((n, ne)) = at[cur][usize::from(!enter)] else { break };
             let same = runs[n].params.goes_on_with(&runs[cur].params) && reducers[n].is_none() && reducers[cur].is_none();
@@ -373,7 +373,15 @@ fn reducers<P: RunParams>(
 ) -> Vec<Option<DuctReducer>> {
     let width = |k: usize| runs.get(k).map_or(0.0, |r| r.params.width_mm());
     let elbow_at = |k: usize, at_end: bool| next.get(k).is_some_and(|n| n.0.is_some_and(|e| e.at_end == at_end));
-    let mut out: Vec<Option<DuctReducer>> = runs.iter().map(|r| r.params.reducer().filter(|_| !r.params.vertical())).collect();
+    // A reducer whose run was taken away from what it joined is dropped.
+    let joins = |k: usize, r: &Run<P>, at_end: bool| {
+        let p = r.end(at_end);
+        joints.iter().any(|j| j.contains(&(k, at_end)))
+            || ports.iter().any(|q| q.at.dist(p) <= 3.0 * tol)
+            || runs.iter().enumerate().any(|(i, o)| i != k && (o.a.dist(p) <= tol || o.b.dist(p) <= tol || near_segment(p, o.a, o.b, tol)))
+    };
+    let mut out: Vec<Option<DuctReducer>> =
+        runs.iter().enumerate().map(|(k, r)| r.params.reducer().filter(|red| !r.params.vertical() && joins(k, r, red.at_end))).collect();
     let vertical = |k: usize| runs.get(k).is_some_and(|r| r.params.vertical());
     // Whether `k` can take a reducer at `at_end` (it has one reducer, at one end).
     fn can_hold(out: &[Option<DuctReducer>], k: usize, at_end: bool) -> bool {
@@ -540,7 +548,7 @@ fn tight_elbows<P: RunParams>(
 }
 
 /// The elbows the runs have, and what each gives up to them (mm at its start and at its end): the ones already there stay while the joint they are at still
-/// turns that much and the run is still the size they were drawn for; one at no joint (or that no longer fits) is dropped; a joint with none gives one to the later
+/// turns that much, the same way, and the run is still the size they were drawn for; one at no joint (or that no longer fits) is dropped; a joint with none gives one to the later
 /// of its two runs; each of the two gives up the length the bend takes. `joints` are the joints where exactly two runs meet end to end that may have an elbow.
 fn plan_elbows<P: RunParams>(runs: &[Run<P>], joints: &[[(usize, bool); 2]]) -> Vec<(Option<DuctElbow>, f64, f64)> {
     let mut next: Vec<(Option<DuctElbow>, f64, f64)> = runs.iter().map(|r| (r.params.elbow(), 0.0, 0.0)).collect();
@@ -554,7 +562,7 @@ fn plan_elbows<P: RunParams>(runs: &[Run<P>], joints: &[[(usize, bool); 2]]) -> 
             // rectangular) gets its elbow drawn again at the radius of its new width.
             if let Some(e) = child.params.elbow()
                 && e.at_end == ce
-                && (turn_deg(parent, pe, child, ce).abs() - e.angle_deg.abs()).abs() < 0.5
+                && (turn_deg(parent, pe, child, ce) - e.angle_deg).abs() < 0.5
                 && elbow_radius(child, parent, turn_deg(parent, pe, child, ce)).is_some_and(|r| (r - e.radius_mm).abs() < 0.5)
                 && holder.get(n).is_some_and(Option::is_none)
             {
@@ -970,16 +978,19 @@ impl crate::Drawing {
             }
         }
         // The connections of the ducted units: the return (air in) and the supply (air out), each as wide as it was given.
+        let mut connections: Vec<Vec2> = Vec::new();
         for e in self.on_storey(space, storey) {
             let (EntityKind::Insert(i), Some(q)) = (&e.kind, equipment_of(e)) else { continue };
             for (tip, inlet, size) in q.air_port_tips() {
-                let Some(size) = size else { continue };
                 let (at, role) = (super::slab::block_to_world(i, tip), if inlet { AirDirection::Extract } else { AirDirection::Supply });
+                connections.push(at);
+                let Some(size) = size else { continue };
                 ports.push(Port { at, sizes: vec![(role, size)] });
             }
         }
         let blocked = |p: Vec2| {
             terminals.iter().any(|t| t.dist(p) <= terminal_reach)
+                || connections.iter().any(|c| c.dist(p) <= 3.0 * tol)
                 || units_at.iter().any(|(c, reach)| c.dist(p) <= *reach)
                 || risers.iter().any(|o| {
                     cadcraft_geom::point_in_polygon(o, p) || o.iter().zip(o.iter().cycle().skip(1)).any(|(a, b)| near_segment(p, *a, *b, tol))

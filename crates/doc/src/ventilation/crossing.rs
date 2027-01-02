@@ -82,7 +82,9 @@ impl crate::Drawing {
         let mut out = Vec::new();
         for (i, (ha, pa, a0, a1)) in ducts.iter().enumerate() {
             for (hb, pb, b0, b1) in ducts.iter().skip(i + 1) {
-                let (lo, hi) = (Vec2::new(a0.x.min(a1.x), a0.y.min(a1.y)), Vec2::new(a0.x.max(a1.x), a0.y.max(a1.y)));
+                // (side by side, their axes do not meet: their widths do)
+                let r = (pa.units.to_units(pa.plan_width_mm()) + pb.units.to_units(pb.plan_width_mm())) / 2.0;
+                let (lo, hi) = (Vec2::new(a0.x.min(a1.x) - r, a0.y.min(a1.y) - r), Vec2::new(a0.x.max(a1.x) + r, a0.y.max(a1.y) + r));
                 if b0.x.max(b1.x) < lo.x || b0.x.min(b1.x) > hi.x || b0.y.max(b1.y) < lo.y || b0.y.min(b1.y) > hi.y {
                     continue;
                 }
@@ -123,8 +125,9 @@ impl crate::Drawing {
             if x.resolved || !self.entity(x.a).is_some_and(|e| crate::taken_on(level, e)) {
                 continue;
             }
-            let (Some((pa, ..)), Some((pb, ..))) = (self.duct_ends(x.a), self.duct_ends(x.b)) else { continue };
-            let (Some(a), Some(b)) = (pa.altitude_mm(), pb.altitude_mm()) else { continue };
+            let (Some((pa, a0, _)), Some((pb, b0, _))) = (self.duct_ends(x.a), self.duct_ends(x.b)) else { continue };
+            // A run that slopes is at the height it has there.
+            let (Some(a), Some(b)) = (pa.altitude_along_mm(a0.dist(x.at)), pb.altitude_along_mm(b0.dist(x.at))) else { continue };
             if (a - b).abs() < super::duct::LEVEL_STEP_MIN_MM {
                 continue;
             }
@@ -281,7 +284,8 @@ impl crate::Drawing {
         let mm = po.units.to_units(1.0);
         let v = (d - c).normalized();
         let mut found = Vec::new();
-        for e in self.model.iter() {
+        let Some(storey) = self.entity(of).map(|e| crate::storey_key(&e.common.xdata)) else { return Vec::new() };
+        for e in self.on_storey(&crate::Space::Model, storey) {
             if e.handle == inner {
                 continue;
             }
@@ -308,7 +312,7 @@ impl crate::Drawing {
 
     /// Makes duct `duct` go over (or, with `down`, under) duct `other` by four 45° elbows: it leaves its
     /// line, runs level across `other` (its width and `clearance_mm` on each side), and comes back. The
-    /// rise is `shift_mm`, else enough to clear the other duct's height by 50 mm; at 45° it takes as much
+    /// rise is `shift_mm`, else enough to clear the other duct by 50 mm (from their altitudes, or as if on one axis when they give none); at 45° it takes as much
     /// length on each side. Returns the jog; an error when the ducts do not cross or the elbows do not
     /// fit on the duct.
     pub fn jog_duct_around(&mut self, duct: Handle, other: Handle, down: bool, shift_mm: Option<f64>, clearance_mm: f64) -> Result<DuctJog> {
@@ -317,9 +321,15 @@ impl crate::Drawing {
         }
         let (mut p, a, b) = self.duct_ends(duct).ok_or_else(|| invalid("Select ducts only."))?;
         let (po, c, d) = self.duct_ends(other).ok_or_else(|| invalid("Select ducts only."))?;
-        let (_, along, _) = cross_point(a, b, c, d).ok_or_else(|| invalid("The two ducts do not cross."))?;
+        let (_, along, along_other) = cross_point(a, b, c, d).ok_or_else(|| invalid("The two ducts do not cross."))?;
         let height = |p: &DuctParams| if p.shape == DuctShape::Rectangular { p.height_mm } else { p.diameter_mm };
-        let shift = shift_mm.unwrap_or_else(|| (height(&p) + height(&po)) / 2.0 + 50.0);
+        // How far it has to go for its underside to be over the other's top, or its top under the other's underside.
+        let clear = p.altitude_along_mm(along).zip(po.altitude_along_mm(along_other)).map(|(own, its)| {
+            let gap = if down { own + height(&p) - its } else { its + height(&po) - own };
+            gap + 50.0
+        });
+        let usual = (height(&p) + height(&po)) / 2.0 + 50.0;
+        let shift = shift_mm.unwrap_or_else(|| clear.filter(|c| *c >= 20.0).unwrap_or(usual));
         let sin = (b - a).normalized().cross((d - c).normalized()).abs().max(0.05);
         let jog = DuctJog { centre_mm: along * p.units.mm_per_unit, half_mm: po.plan_width_mm() / 2.0 / sin + clearance_mm, shift_mm: shift, down };
         // A new jog replaces the ones it overlaps.

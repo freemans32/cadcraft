@@ -947,3 +947,11 @@ Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenan
   - Goulottes et chemins de câbles : tronçon en pente, hauteur de départ d'une verticale, la suite se pose à la hauteur atteinte.
   - **Le métré change** : vraie longueur des tronçons qui montent ; nouvelle colonne « Coudes de montée ou descente » des goulottes, qui compte aussi les coudes au pied et en tête des verticales déjà dessinées.
   - La coupe de bâtiment dessine debout ou en pente les gaines et les tuyaux qui montent ; l'IFC aussi. Une gaine ou un tuyau en pente coupé en deux garde ses hauteurs.
+
+- **Gaines contrôlées par un relecteur automatique** (65 remarques sur trois lots, chacune vérifiée dans le code ; les justes sont corrigées, avec des essais).
+  - Une commande refusée remet le dessin et la sélection comme avant, pour tous les outils : plus d'objet à moitié fait après une erreur.
+  - Tracé : une réduction ne reste plus sur un bout qui ne joint rien ; une gaine coupée en deux partage ses coudes, réductions et bouchons ; les croisements et les conflits tiennent compte de la pente et de l'étage.
+  - Conversion d'un plan : deux gaines qui se croisent en leur milieu se modifient séparément ; un grand bord face à deux morceaux donne deux gaines ; un tuyau est coupé là où une branche finit dessus ; les étiquettes à l'intérieur des blocs sont lues ; un bloc tourné d'un angle quelconque garde sa taille et son angle ; changer l'air garde la hauteur et le flexible ; un bloc n'est caché en entier que si tout ce qu'il montre a été converti ; les lignes des câbles convertis sont cachées aussi.
+  - Les clés des tronçons de `DUCTCONVERT` changent de forme (calque et deux bouts). Une liste `only` vide sur un bloc veut dire aucun.
+  - **Le métré change** : longueurs des morceaux et joints mesurés le long de la pente, les bouts pris par les coudes comptés à plat.
+  - Laissé de côté : une marche n'est pas créée entre deux hauteurs seulement devinées ; le tracé automatique ne voit une gaine d'ascenseur que sur son niveau.

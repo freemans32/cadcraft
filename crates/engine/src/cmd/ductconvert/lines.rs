@@ -4,7 +4,6 @@ use super::{DIAMETERS, MAX_LINES, PIPES, Run, Seg};
 use cadcraft_geom::Vec2;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 pub(super) fn distance(axis: Seg, p: Vec2) -> f64 {
     let r = axis.b - axis.a;
@@ -118,15 +117,23 @@ pub(super) fn pair(lines: &[Seg], mm: f64, round: bool) -> (Vec<Run>, Vec<Seg>) 
         let nearer = if round { std::cmp::Ordering::Equal } else { x.4.d.total_cmp(&y.4.d) };
         y.0.total_cmp(&x.0).then(nearer).then(y.1.total_cmp(&x.1))
     });
-    let mut used = HashSet::new();
+    let mut used: HashMap<usize, Vec<Run>> = HashMap::new();
     let mut runs = Vec::new();
     for (_, _, i, j, run) in found {
-        if !used.contains(&i) && !used.contains(&j) {
-            used.extend([i, j]);
+        // One long edge can face the other edge drawn in several pieces: the runs are then in line, of one width, and apart.
+        let goes_on = |k: &Run| {
+            let (u, len) = (dir(k.axis), k.axis.a.dist(k.axis.b));
+            let (s, t) = (dot(run.axis.a - k.axis.a, u), dot(run.axis.b - k.axis.a, u));
+            k.d == run.d && cross(u, run.axis.a - k.axis.a).abs() <= 2.0 / mm && (s.max(t) <= 1.0 / mm || s.min(t) >= len - 1.0 / mm)
+        };
+        if [i, j].iter().all(|l| used.get(l).is_none_or(|before| before.iter().all(goes_on))) {
+            for l in [i, j] {
+                used.entry(l).or_default().push(run);
+            }
             runs.push(run);
         }
     }
-    (runs, lines.iter().enumerate().filter(|(i, _)| !used.contains(i)).map(|(_, l)| *l).collect())
+    (runs, lines.iter().enumerate().filter(|(i, _)| !used.contains_key(i)).map(|(_, l)| *l).collect())
 }
 
 /// A pipe is drawn as one line: pieces under 100 mm are symbols; where both tubes of a link are
@@ -210,7 +217,7 @@ pub(super) fn connect(runs: &mut Vec<Run>, mm: f64, locked: &[[bool; 2]]) {
             let tee = runs.iter().enumerate().filter(|(g, _)| *g != h).find_map(|(g, trunk)| {
                 let (p, t) = meet(trunk.axis, Seg { a: other, b: end }, 0.3)?;
                 let gap = end.dist(p);
-                ((t > 0.01 && t < 0.99 || goes_past(trunk, &branch, p, mm)) && gap > 1.0 / mm && gap <= 0.75 * trunk.d / mm + 1.0 / mm).then_some((g, p, *trunk))
+                ((t > 0.01 && t < 0.99 || goes_past(trunk, &branch, p, mm)) && gap <= 0.75 * trunk.d / mm + 1.0 / mm).then_some((g, p, *trunk))
             });
             let Some((g, p, trunk)) = tee else { continue };
             if let Some(b) = runs.get_mut(h) {
@@ -388,10 +395,10 @@ pub(super) fn detect_near(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, Vec<
 }
 
 /// Whether the line from `a` to `b` lies along one of the runs drawn (`done`: axis and width, mm), within 20 mm of its edges.
-pub(super) fn in_footprint(done: &[(Seg, f64)], mm: f64, a: Vec2, b: Vec2) -> bool {
-    done.iter().any(|(axis, d)| {
+pub(super) fn in_footprint(done: impl IntoIterator<Item = (Seg, f64)>, mm: f64, a: Vec2, b: Vec2) -> bool {
+    done.into_iter().any(|(axis, d)| {
         let reach = (d / 2.0 + 20.0) / mm;
-        distance(*axis, a) <= reach && distance(*axis, b) <= reach
+        distance(axis, a) <= reach && distance(axis, b) <= reach
     })
 }
 

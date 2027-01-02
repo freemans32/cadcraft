@@ -480,20 +480,22 @@ impl ConvertDlgState {
             .iter()
             .filter(|n| !self.block_choices.get(*n).is_some_and(|c| is_plan(&c.kind)))
             .filter_map(|n| {
-                self.block_choices
-                    .get(n)
-                    .map(|c| {
-                        let mut v = json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() }, "only": self.picked_blocks.get(n).cloned().unwrap_or_default() });
-                        if is_unit(&c.kind) && !c.model.is_empty() {
-                            v["model"] = json!(c.model);
+                self.block_choices.get(n).map(|c| {
+                    let mut v = json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() } });
+                    // (An empty list would be none of them.)
+                    if let Some(picked) = self.picked_blocks.get(n).filter(|h| !h.is_empty()) {
+                        v["only"] = json!(picked);
+                    }
+                    if is_unit(&c.kind) && !c.model.is_empty() {
+                        v["model"] = json!(c.model);
+                    }
+                    for (key, typed) in [("capacityKw", &c.cooling), ("heatingKw", &c.heating)] {
+                        if let Ok(kw) = typed.trim().replace(',', ".").parse::<f64>() {
+                            v[key] = json!(kw);
                         }
-                        for (key, typed) in [("capacityKw", &c.cooling), ("heatingKw", &c.heating)] {
-                            if let Ok(kw) = typed.trim().replace(',', ".").parse::<f64>() {
-                                v[key] = json!(kw);
-                            }
-                        }
-                        v
-                    })
+                    }
+                    v
+                })
             })
             .collect();
         let edits: Vec<Value> = self

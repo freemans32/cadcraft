@@ -619,7 +619,8 @@ impl DuctParams {
         if taken { 0.0 } else { self.cut_across_mm(at_end) * self.cut_deg[k].abs().to_radians().tan() }
     }
 
-    fn straight_mm(&self) -> f64 {
+    /// The length in plan of the straight part, mm: what an elbow or a cone takes at the ends is level.
+    pub(super) fn straight_mm(&self) -> f64 {
         let (x0, x1) = self.straight_range();
         (x1 - x0) / self.units.to_units(1.0)
     }

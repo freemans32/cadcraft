@@ -32,7 +32,7 @@ fn number(p: &Value, key: &str, (low, high): (f64, f64)) -> Result<Option<f64>> 
 fn spectrum(cmd: &str, p: &Value, key: &str) -> Result<Option<Spectrum>> {
     let Some(v) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
     let list: Option<Vec<f64>> =
-        v.as_array().map(|a| a.iter().filter_map(Value::as_f64).filter(|x| (0.0..=cadcraft_doc::MAX_NOISE_DB).contains(x)).collect());
+        v.as_array().and_then(|a| a.iter().map(|x| x.as_f64().filter(|x| (0.0..=cadcraft_doc::MAX_NOISE_DB).contains(x))).collect());
     list.and_then(|l| Spectrum::try_from(l).ok()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` is 8 numbers, 0 to 200 dB, from 63 to 8000 Hz")))
 }
 

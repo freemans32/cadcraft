@@ -115,3 +115,16 @@ fn the_prompts_lay_a_route_and_keep_asking_when_there_is_none() {
     }
     assert!(s.doc().unwrap().model.iter().count() > before);
 }
+
+#[test]
+fn a_run_never_turns_inside_a_wall_on_the_slant() {
+    let mut s = session();
+    // The long wall gives the building its direction; the other is at 45 degrees to it, on the line x + y = 6000.
+    s.execute("walladd", &json!({ "points": [[-20000, -9000], [40000, -9000]] })).unwrap();
+    s.execute("walladd", &json!({ "points": [[-6000, 12000], [12000, -6000]] })).unwrap();
+    let r = route(&mut s, json!({ "from": [0, 0], "to": [6000, 6000], "diameter": 200, "altitude": 2.2, "preview": true }));
+    let pts = points(&r);
+    assert!(r["walls"].as_u64() >= Some(1) && pts.len() > 2, "{r}");
+    let from_axis = |p: &(f64, f64)| (p.0 + p.1 - 6000.0).abs() / std::f64::consts::SQRT_2;
+    assert!(pts.iter().all(|p| from_axis(p) > 200.0), "{pts:?}");
+}

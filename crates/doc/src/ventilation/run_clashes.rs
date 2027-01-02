@@ -82,6 +82,8 @@ pub(super) struct Solid {
     /// Its underside at `a` and at `b`, and its height, mm.
     lows: (f64, f64),
     pub(super) tall: f64,
+    /// The floor of its level above the drawing's zero, mm.
+    floor: f64,
     /// How far out of its side what is joined to it may end, mm.
     skirt: f64,
 }
@@ -115,9 +117,23 @@ fn together(x: &Solid, y: &Solid) -> bool {
         (Pipe(a), Pipe(b)) => a == b && meet(),
         (Unit, Duct | Pipe(_) | Trunking(_)) => x.joins(y),
         (Duct | Pipe(_) | Trunking(_), Unit) => y.joins(x),
-        (Pipe(s), Trunking(TrunkingUsage::Clim)) | (Trunking(TrunkingUsage::Clim), Pipe(s)) => s.is_refrigerant() || s == PipeService::Condensate,
+        (Pipe(s), Trunking(TrunkingUsage::Clim)) | (Trunking(TrunkingUsage::Clim), Pipe(s)) => {
+            (s.is_refrigerant() || s == PipeService::Condensate) && (along(x, y).is_some() || meet())
+        }
         _ => false,
     }
+}
+
+/// Where `x` and `y` run the same way: the stretch of `x` beside `y`, by its two ends.
+fn along(x: &Solid, y: &Solid) -> Option<[Vec2; 2]> {
+    let (u, v) = ((x.b - x.a).normalized(), (y.b - y.a).normalized());
+    let len = x.a.dist(x.b);
+    if len < 1.0 || y.a.dist(y.b) < 1.0 || u.cross(v).abs() > 0.05 {
+        return None;
+    }
+    let (s, t) = ((y.a - x.a).dot(u), (y.b - x.a).dot(u));
+    let (lo, hi) = (s.min(t).max(0.0), s.max(t).min(len));
+    (hi > lo).then(|| [x.a + u * lo, x.a + u * hi])
 }
 
 fn clash(x: &Solid, y: &Solid, clearance: f64) -> Option<(Vec2, f64)> {
@@ -126,9 +142,28 @@ fn clash(x: &Solid, y: &Solid, clearance: f64) -> Option<(Vec2, f64)> {
     if far >= x.half + y.half + gap {
         return None;
     }
-    let (lx, ly) = (x.low_at(p), y.low_at(q));
-    let shared = (lx + x.tall).min(ly + y.tall) - lx.max(ly);
-    (shared > -gap).then_some(((p + q) * 0.5, shared.max(0.0)))
+    let foot = |s: Vec2| {
+        let d = (y.b - y.a).normalized();
+        y.a + d * (s - y.a).dot(d).clamp(0.0, y.a.dist(y.b))
+    };
+    let shared = |p: Vec2, q: Vec2| {
+        let (lx, ly) = (x.floor + x.low_at(p), y.floor + y.low_at(q));
+        (lx + x.tall).min(ly + y.tall) - lx.max(ly)
+    };
+    let mut most = (shared(p, q), (p + q) * 0.5);
+    // Side by side with one that slopes: where their middles are at one height, if they are, else at the ends of the stretch.
+    if let Some([s, t]) = along(x, y).filter(|_| x.lows.0 != x.lows.1 || y.lows.0 != y.lows.1) {
+        let apart = |p: Vec2| (x.floor + x.low_at(p) + x.tall / 2.0) - (y.floor + y.low_at(foot(p)) + y.tall / 2.0);
+        let (from, to) = (apart(s), apart(t));
+        let level = (from * to < 0.0).then(|| s + (t - s) * (from / (from - to)));
+        for p in [Some(s), Some(t), level].into_iter().flatten() {
+            let q = foot(p);
+            if p.dist(q) < x.half + y.half + gap && shared(p, q) > most.0 {
+                most = (shared(p, q), (p + q) * 0.5);
+            }
+        }
+    }
+    (most.0 > -gap).then_some((most.1, most.0.max(0.0)))
 }
 
 impl Drawing {
@@ -162,6 +197,7 @@ impl Drawing {
                 half: r.wide / 2.0,
                 lows: r.lows,
                 tall: r.tall,
+                floor: self.level_elevation_mm(e),
                 skirt: JOINED_MM,
             });
         }
@@ -189,6 +225,7 @@ impl Drawing {
                     half: short / 2.0,
                     lows: (low, low),
                     tall: q.height_mm,
+                    floor: self.level_elevation_mm(e),
                     skirt,
                 });
             } else if let Some(p) = elevator_of(e) {
@@ -207,23 +244,30 @@ impl Drawing {
                     half: size.x.min(size.y) / 2.0,
                     lows: (bottom, bottom),
                     tall: top - bottom,
+                    floor: self.level_elevation_mm(e),
                     skirt: 0.0,
                 });
             } else if let Some(p) = struct_of(e) {
                 let Some(profile) = p.profile() else { continue };
-                let (kind, b, half, tall) = match p.kind {
-                    StructKind::Beam => (ClashKind::Beam, at + dir * (p.length * i.scale.x * mm), profile.b_mm / 2.0, p.upright_mm()),
-                    StructKind::Column => (ClashKind::Column, at, profile.b_mm.min(profile.h_mm) / 2.0, p.height_mm),
+                let (kind, a, b, half, tall) = match p.kind {
+                    StructKind::Beam => (ClashKind::Beam, at, at + dir * (p.length * i.scale.x * mm), profile.b_mm / 2.0, p.upright_mm()),
+                    StructKind::Column => {
+                        // The thick line that fits in its section: along its longer side.
+                        let (b, h) = (profile.b_mm, profile.h_mm);
+                        let reach = if b >= h { dir } else { dir.perp() } * ((b - h).abs() / 2.0);
+                        (ClashKind::Column, at - reach, at + reach, b.min(h) / 2.0, p.height_mm)
+                    }
                 };
                 out.push(Solid {
                     handle: e.handle,
                     kind,
                     level: level_of(e),
-                    a: at,
+                    a,
                     b,
                     half,
                     lows: (p.elevation_mm, p.elevation_mm + if p.kind == StructKind::Beam { p.rise_mm } else { 0.0 }),
                     tall,
+                    floor: self.level_elevation_mm(e),
                     skirt: 0.0,
                 });
             }
@@ -252,7 +296,9 @@ impl Drawing {
                     (x.kind, y.kind),
                     (ClashKind::Duct, ClashKind::Beam | ClashKind::Column) | (ClashKind::Beam | ClashKind::Column, ClashKind::Duct)
                 );
-                if ducts || (clearance == 0.0 && x.box_far(y)) || !same_level(x.level.as_deref(), y.level.as_deref()) {
+                // A lift goes through the storeys: what is on another one is compared at its height in the building.
+                let lift = (x.kind == ClashKind::Lift || y.kind == ClashKind::Lift) && x.level.is_some() && y.level.is_some();
+                if ducts || (clearance == 0.0 && x.box_far(y)) || !(lift || same_level(x.level.as_deref(), y.level.as_deref())) {
                     continue;
                 }
                 let Some((at, shared_mm)) = clash(x, y, clearance) else { continue };

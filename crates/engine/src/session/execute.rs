@@ -71,6 +71,17 @@ impl Session {
             (Some(m), Ok(_)) => Err(EngineError::Other(m)),
             (_, r) => r,
         };
+        // A command that fails half way leaves the drawing as it was: what it says it did not do is not there.
+        if result.is_err()
+            && spec.undoable
+            && self.state().is_ok_and(|s| s.block_edit.is_some()) == editing
+            && let Some((doc, sel, uid)) = &before
+            && let Some(st) = self.docs.iter_mut().find(|d| d.uid == *uid)
+            && !Arc::ptr_eq(doc, &st.doc)
+        {
+            st.restore_drawing(Arc::clone(doc));
+            st.selection = sel.clone();
+        }
         // Opening or closing the Block Editor swaps the whole drawing. OPTIONS changes only
         // header spacing, so it must not re-solve constraints or update geometry either.
         if spec.id != "options" && self.state().is_ok_and(|s| s.block_edit.is_some()) == editing {

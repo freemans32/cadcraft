@@ -6,7 +6,7 @@ use cadcraft_doc::{AccessoryKind, AccessoryParams, EntityKind, Handle, HvacUnits
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
-use super::{CommandSpec, bad, str_param};
+use super::{CommandSpec, bad};
 
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -42,8 +42,10 @@ fn doc_err(e: cadcraft_doc::DocError) -> EngineError {
 }
 
 fn kind_param(cmd: &str, p: &Value) -> Result<Option<AccessoryKind>> {
-    match str_param(p, "type") {
-        Some(t) => AccessoryKind::parse(t)
+    match p.get("type").filter(|v| !v.is_null()) {
+        Some(t) => t
+            .as_str()
+            .and_then(AccessoryKind::parse)
             .map(Some)
             .ok_or_else(|| bad(cmd, "`type` must be damper, fireDamper, silencer, flexConnector, hood, motorDamper, vavBox or constantFlow")),
         None => Ok(None),
@@ -115,6 +117,11 @@ pub(super) fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     let kind = kind_param(CMD, p)?.unwrap_or_default();
     let label = number(CMD, p, "labelHeight")?.unwrap_or(100.0);
     let model = model_param(CMD, p)?;
+    let noise = super::ductnoise::noise_param(CMD, p, "noise")?;
+    let attenuation = super::ductnoise::noise_param(CMD, p, "attenuation")?;
+    if attenuation.is_some() && kind != AccessoryKind::Silencer {
+        return Err(bad(CMD, "`attenuation` is a silencer's."));
+    }
     let (h, duct) = place(s, kind, at, (number(CMD, p, "length")?, number(CMD, p, "zeta")?, number(CMD, p, "pressureDrop")?, label))?;
     if let Some(m) = model.filter(|_| kind == AccessoryKind::Hood) {
         let d = s.doc_mut()?;
@@ -123,9 +130,14 @@ pub(super) fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
             d.regenerate_accessory(h, &a).map_err(doc_err)?;
         }
     }
-    if let Some(mut a) =
-        s.doc()?.entity(h).and_then(|e| cadcraft_doc::accessory_of(e)).filter(|_| p.get("minFlow").is_some() || p.get("maxFlow").is_some())
+    if let Some(mut a) = s
+        .doc()?
+        .entity(h)
+        .and_then(|e| cadcraft_doc::accessory_of(e))
+        .filter(|_| ["minFlow", "maxFlow", "noise", "attenuation"].iter().any(|k| p.get(k).is_some()))
     {
+        a.noise_db = noise.unwrap_or(a.noise_db);
+        a.attenuation_db = attenuation.unwrap_or(a.attenuation_db);
         flows(CMD, p, &mut a)?;
         s.doc_mut()?.regenerate_accessory(h, &a).map_err(doc_err)?;
     }
