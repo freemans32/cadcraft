@@ -1322,20 +1322,13 @@ impl crate::Drawing {
             1 => (a + d, b + d),
             _ => (a, to),
         };
-        let len = na.dist(nb);
-        if i.scale.x <= 0.0 || len * i.scale.x * p.units.mm_per_unit < 1.0 {
+        if i.scale.x <= 0.0 || na.dist(nb) * p.units.mm_per_unit < 1.0 {
             return Ok(false);
         }
+        // In the block's own lengths.
+        let len = na.dist(nb) / i.scale.x;
         p.length = len;
-        let rotation = (nb - na).angle();
-        self.modify_entity(h, |e| {
-            if let EntityKind::Insert(ins) = &mut e.kind {
-                ins.insert = v3(na);
-                ins.rotation = rotation;
-            }
-        })?;
-        self.regenerate_cable(h, &p)?;
-        Ok(true)
+        self.relay_run(h, na, (nb - na).angle(), |d| d.regenerate_cable(h, &p))
     }
 
     /// Adds a device of `p` at `at`, turned `rotation` radians.

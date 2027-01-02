@@ -1037,6 +1037,7 @@ impl DuctAddM {
     fn run_to(&mut self, s: &mut Session, p: Vec2, levels: Option<(f64, f64)>) -> Result<()> {
         let off = self.offset(s);
         let k = self.now.offs.len();
+        let (doc, handles) = (s.state()?.doc.clone(), self.now.handles.clone());
         self.now.pts.push(p);
         self.now.offs.push(off);
         self.now.levels.push(levels);
@@ -1046,6 +1047,8 @@ impl DuctAddM {
             self.now.pts.pop();
             self.now.offs.pop();
             self.now.levels.pop();
+            self.now.handles = handles;
+            s.state_mut()?.restore_drawing(doc);
             return Err(e);
         }
         self.now.centred = false;
@@ -1569,7 +1572,7 @@ fn terminals_to_connect(d: &Drawing, only: Option<&[Handle]>) -> Result<Vec<(Han
 }
 
 /// The nearest rigid duct of `air` on `storey` to `at`: its foot on the axis, the distance in drawing units, the width it shows in plan (mm) and the way it runs.
-fn nearest_rigid(d: &Drawing, air: AirDirection, at: Vec2, storey: u64) -> Option<(Vec2, f64, f64, Vec2)> {
+fn nearest_rigid(d: &Drawing, air: AirDirection, at: Vec2, storey: u64, reach: f64) -> Option<(Vec2, f64, f64, Vec2)> {
     d.model
         .iter()
         .filter(|e| storey_key(&e.common.xdata) == storey)
@@ -1582,6 +1585,7 @@ fn nearest_rigid(d: &Drawing, air: AirDirection, at: Vec2, storey: u64) -> Optio
             let far = if p.air == air { 1.0 } else { 3.0 };
             (far * foot.dist(at), (foot, foot.dist(at), p.plan_width_mm(), along))
         })
+        .filter(|(_, (_, dist, ..))| *dist <= reach)
         .min_by(|x, y| x.0.total_cmp(&y.0))
         .map(|x| x.1)
 }
@@ -1608,7 +1612,7 @@ pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
     let mm = units_of(s)?.mm_per_unit;
     let (mut created, mut skipped) = (Vec::new(), Vec::new());
     for (h, t, at, storey) in terminals {
-        let Some((foot, dist, trunk_mm, along)) = nearest_rigid(s.doc()?, t.air, at, storey).filter(|(_, dist, ..)| dist * mm <= reach_mm) else {
+        let Some((foot, dist, trunk_mm, along)) = nearest_rigid(s.doc()?, t.air, at, storey, reach_mm / mm) else {
             skipped.push(json!({ "terminal": h.hex(), "reason": "no rigid duct of its air direction within reach" }));
             continue;
         };
@@ -1886,8 +1890,8 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
     let rebalanced =
         if p.get("balanceTerminals").and_then(Value::as_bool).unwrap_or(true) { super::hvac::rebalance_terminals(s, &scope)? } else { Vec::new() };
     // Ducts drawn across one another, or a terminal on a run, are cut so their ends meet.
-    let space = s.space();
-    let cuts = s.doc_mut()?.split_duct_taps_on(&space, scope.level()).map_err(doc_err)?;
+    // (the ducts sized are those of model space, whatever tab is shown)
+    let cuts = s.doc_mut()?.split_duct_taps_on(&cadcraft_doc::Space::Model, scope.level()).map_err(doc_err)?;
     let d = s.doc()?;
     // Those with a duct on the level: one that a riser takes to other storeys is sized whole.
     let here = |n: &cadcraft_doc::DuctNetwork| scope.has(d, n.ahu) || n.ducts.iter().any(|h| scope.has(d, *h));
@@ -1900,7 +1904,16 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
             (on, n.isolated.iter().filter(|h| scope.has(d, **h)).count())
         }
     });
+    // What is told once for the drawing goes on the first network kept, with what is of this level.
+    let mut told = nets.first_mut().map(|n| [std::mem::take(&mut n.unconnected), std::mem::take(&mut n.unplaced), std::mem::take(&mut n.isolated)]);
     nets.retain(|n| only.map_or_else(|| here(n), |h| h == n.ahu));
+    if let (Some(first), Some(lists)) = (nets.first_mut(), &mut told) {
+        for list in lists.iter_mut() {
+            list.retain(|h| scope.has(d, *h));
+        }
+        let [unconnected, unplaced, isolated] = lists;
+        (first.unconnected, first.unplaced, first.isolated) = (std::mem::take(unconnected), std::mem::take(unplaced), std::mem::take(isolated));
+    }
     if nets.is_empty() {
         let elsewhere = only.is_none() && scope.level().is_some();
         return Err(other(if elsewhere {

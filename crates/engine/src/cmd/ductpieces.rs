@@ -22,7 +22,12 @@ pub fn spec() -> CommandSpec {
              mark? (this very mark, for one run; empty takes it away), remove? (true: the marks are taken away)} → {changed, runs (with a mark), pieces: [{run, mark, cut, air, size, detail, lengthMm, \
              insulationMm, weightKg, accessories, level, at, along}]}. A piece is the mark of its run and its place in it: D12-3",
         )
-        .interactive(|_| Ok(Box::new(PiecesM { prefix: PREFIX.into(), picked: Vec::new(), asking: false })))
+        .interactive(|s| {
+            // The ducts already selected are those asked about.
+            let before = if s.settings.pickfirst { s.selection() } else { Vec::new() };
+            let picked = before.into_iter().filter(|h| s.doc().is_ok_and(|d| d.entity(*h).is_some_and(|e| duct_of(e).is_some()))).collect();
+            Ok(Box::new(PiecesM { prefix: PREFIX.into(), picked, asking: false }))
+        })
 }
 
 /// The ducts of model space in the order of their networks, then the others as they were drawn.

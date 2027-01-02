@@ -152,11 +152,11 @@ impl DuctParams {
     pub fn piece_cuts(&self) -> Vec<PieceCut> {
         let mm = self.units.mm_per_unit;
         let total = self.length * mm;
-        // A sloping run is longer than its plan.
-        let slope = if total > 0.0 { total.hypot(self.rise_mm()) / total } else { 1.0 };
-        let cut = |kind, from_mm: f64, to_mm: f64| PieceCut { kind, from_mm, to_mm, length_mm: (to_mm - from_mm) * slope, detail: String::new() };
+        // The straight part of a sloping run is longer than its plan.
+        let slope = self.slope_factor();
+        let cut = |kind, from_mm: f64, to_mm: f64| PieceCut { kind, from_mm, to_mm, length_mm: to_mm - from_mm, detail: String::new() };
         if self.flexible {
-            return vec![cut(PieceKind::Flexible, 0.0, total)];
+            return vec![PieceCut { length_mm: (self.length_m() - self.extra_m) * 1000.0, ..cut(PieceKind::Flexible, 0.0, total) }];
         }
         let (x0, x1) = self.straight_range();
         let (s0, s1) = (x0 * mm, x1 * mm);
@@ -176,7 +176,8 @@ impl DuctParams {
         // The changes of level inside the run, then the lengths between them, cut at the joints.
         let jogs = self.jogs.iter().map(|j| (j.elbows_mm()[0], j.elbows_mm()[3], j.shift_mm, true));
         let steps = self.steps.iter().map(|t| (t.at_mm, t.at_mm + t.shift_mm.abs(), t.shift_mm, false));
-        let mut offsets: Vec<_> = jogs.chain(steps).map(|(a, b, h, twice)| (a.max(s0), b.min(s1), h, twice)).filter(|o| o.1 - o.0 > LEAST_MM).collect();
+        let mut offsets: Vec<_> =
+            jogs.chain(steps).map(|(a, b, h, twice)| (a.max(s0), b.min(s1), h, twice)).filter(|o| o.1 - o.0 > LEAST_MM).collect();
         offsets.sort_by(|a, b| a.0.total_cmp(&b.0));
         // Up to the very ends, where the plan leaves a joint out for want of room: no piece is longer than the lengths the run is made of.
         let joints: Vec<f64> = self.joint_xs((x0, x1), 0.0).into_iter().map(|x| x * mm).collect();
@@ -186,8 +187,9 @@ impl DuctParams {
             ends.sort_by(f64::total_cmp);
             let mut start = from;
             for end in ends {
-                if end - start > LEAST_MM {
-                    out.push(cut(PieceKind::Straight, start, end));
+                let length_mm = (end - start) * slope;
+                if length_mm > LEAST_MM {
+                    out.push(PieceCut { length_mm, ..cut(PieceKind::Straight, start, end) });
                 }
                 start = end;
             }
@@ -281,7 +283,11 @@ impl Drawing {
                 .map(|(at, name, _)| ((*at - a).dot(along) / per_mm, name.as_str()))
                 .collect();
             let level = crate::level_of(e).unwrap_or_default();
-            for (k, c) in p.piece_cuts().iter().enumerate() {
+            let cuts = p.piece_cuts();
+            for (k, c) in cuts.iter().enumerate() {
+                // Placed along the piece itself, which a slope makes longer than its plan. One at the very end of the run is on the last piece.
+                let along_piece = c.length_mm / (c.to_mm - c.from_mm).max(1e-9);
+                let to_mm = if k + 1 == cuts.len() { c.to_mm + LEAST_MM } else { c.to_mm };
                 out.push(DuctPiece {
                     run: e.handle,
                     mark: p.mark_of(k),
@@ -292,7 +298,11 @@ impl Drawing {
                     length_mm: c.length_mm,
                     insulation_mm: p.insulation.map(|i| i.thickness_mm),
                     weight_kg: p.piece_weight_kg(c),
-                    accessories: on_run.iter().filter(|x| x.0 >= c.from_mm && x.0 < c.to_mm).map(|x| (x.1.to_string(), x.0 - c.from_mm)).collect(),
+                    accessories: on_run
+                        .iter()
+                        .filter(|x| x.0 >= c.from_mm && x.0 < to_mm)
+                        .map(|x| (x.1.to_string(), (x.0 - c.from_mm) * along_piece))
+                        .collect(),
                     level: level.clone(),
                     at: a + along * (per_mm * (c.from_mm + c.to_mm) / 2.0),
                     along,

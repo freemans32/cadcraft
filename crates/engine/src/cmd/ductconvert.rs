@@ -23,9 +23,9 @@ use self::placing_blocks::{Placing, block_reducers, blocks_left, layer_symbols, 
 use self::reading::{kind_here, placing, read};
 use self::words::{air_guesses, altitude_in, base_name, diameter_in, flow_in, label_distance, leading_number, near, near_within, sides_in, tubes_in};
 pub(super) use self::words::{guess, guess_air, guess_layer, plain};
-pub(super) use cadcraft_doc::says;
 use super::{CommandSpec, bad, bool_or, str_param};
 use crate::{Result, Session};
+pub(super) use cadcraft_doc::says;
 
 /// Standard round duct diameters, mm.
 const DIAMETERS: [f64; 18] =
@@ -86,8 +86,6 @@ const TRANSFER: &str = "transferTerminal";
 /// What a block may become through the controls and the electrical tools: `control:<kind of CONTROLADD>`, `elec:<kind of ELECDEVICEADD>`.
 const CONTROLS: [&str; 9] =
     ["thermostat", "roomTemperature", "co2", "humidity", "occupancy", "vrfRemote", "valveActuator", "damperActuator", "controller"];
-const ELEC: [&str; 8] =
-    ["socket", "switch", "presenceDetector", "ceilingLight", "recessedLight600x600", "downlight", "emergencyLight", "distributionBoard"];
 
 /// Whether `kind` is `cable:<usage>`: a layer whose lines (and polylines) are electrical cables of that usage.
 fn cable_kind(kind: &str) -> bool {
@@ -112,9 +110,9 @@ fn cable_lines(cables: &[(String, &Layer, Vec<Seg>)]) -> usize {
 const MAX_CABLES: usize = 3000;
 
 /// The cables of `layers` of a cable kind: each chain of lines joined end to end is one `cableadd`, on the circuit and with the section the
-/// layer was given (`circuit`, `size`: « 3G1.5 », or a number in mm²). Returns the handles made and the runs refused.
-fn make_cables(s: &mut Session, cables: &[(String, &Layer, Vec<Seg>)], mm: f64) -> (Vec<Value>, Vec<String>) {
-    let (mut handles, mut problems, mut count) = (Vec::new(), Vec::new(), 0);
+/// layer was given (`circuit`, `size`: « 3G1.5 », or a number in mm²). Returns the handles made, the runs refused and where the made ones are.
+fn make_cables(s: &mut Session, cables: &[(String, &Layer, Vec<Seg>)], mm: f64) -> (Vec<Value>, Vec<String>, Vec<Footprint>) {
+    let (mut handles, mut problems, mut made, mut count) = (Vec::new(), Vec::new(), Vec::new(), 0);
     for (usage, layer, lines) in cables {
         let mut chains: Vec<Vec<Vec2>> = Vec::new();
         for l in lines.iter().filter(|l| l.a.dist(l.b) * mm >= 100.0) {
@@ -135,18 +133,26 @@ fn make_cables(s: &mut Session, cables: &[(String, &Layer, Vec<Seg>)], mm: f64) 
                     call[key] = json!(v);
                 }
             }
+            if let Some(mm2) = layer.ask.get("size").and_then(Value::as_f64) {
+                call["section"] = json!(mm2);
+            }
             match super::elec::run_cable_add(s, &call) {
-                Ok(v) => handles.extend(v["handles"].as_array().cloned().unwrap_or_default()),
+                Ok(v) => {
+                    handles.extend(v["handles"].as_array().cloned().unwrap_or_default());
+                    let axes = c.iter().zip(c.iter().skip(1)).map(|(a, b)| Seg { a: *a, b: *b });
+                    made.extend(axes.map(|axis| Footprint { layer: layer.name.to_lowercase(), axis, d: 0.0 }));
+                }
                 Err(e) => problems.push(format!("{}: {e}", layer.name)),
             }
         }
     }
-    (handles, problems)
+    (handles, problems, made)
 }
 
 /// Whether `kind` is a control device or an electrical device a block can become.
 fn device_kind(kind: &str) -> bool {
-    kind.strip_prefix("control:").is_some_and(|k| CONTROLS.contains(&k)) || kind.strip_prefix("elec:").is_some_and(|k| ELEC.contains(&k))
+    kind.strip_prefix("control:").is_some_and(|k| CONTROLS.contains(&k))
+        || kind.strip_prefix("elec:").is_some_and(|k| cadcraft_doc::DeviceKind::parse(k).is_some())
 }
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -172,10 +178,10 @@ struct Run {
     axis: Seg,
 }
 
-/// What names a run across previews: the middle of its axis in millimetres, with the unit read.
-fn key_of(axis: Seg, mm: f64) -> String {
-    let m = (axis.a + axis.b) * (0.5 * mm);
-    format!("{:.1},{:.1}", m.x, m.y)
+/// What names a run across previews: its layer and the two ends of its axis in millimetres, with the unit read, whichever it is drawn from.
+fn key_of(layer: &str, axis: Seg, mm: f64) -> String {
+    let (a, b) = if (axis.a.x, axis.a.y) <= (axis.b.x, axis.b.y) { (axis.a, axis.b) } else { (axis.b, axis.a) };
+    format!("{}:{:.1},{:.1}:{:.1},{:.1}", layer.to_lowercase(), a.x * mm, a.y * mm, b.x * mm, b.y * mm)
 }
 
 /// A layer asked for, and what it holds.
@@ -205,8 +211,77 @@ struct Block {
     /// The straight lines of its drawing, in the drawing's coordinates (a reducer drawn as a block is measured on them).
     lines: Vec<Seg>,
     layer: String,
-    /// Drawn inside a reference whose name says nothing (an assembly of a unit, its terminals and its ducts): `handle` is that reference's.
-    nested: bool,
+    /// Drawn inside a reference whose name says nothing (an assembly of a unit, its terminals and its ducts): `handle` is that reference's,
+    /// and this is its own in the block that holds it.
+    nested: Option<Handle>,
+}
+
+/// Where a run was made: its axis, its width in mm, and the layer (lower case) whose lines it replaces.
+struct Footprint {
+    layer: String,
+    axis: Seg,
+    d: f64,
+}
+
+/// What was made, to hide what it replaces.
+struct Replaced<'a> {
+    done: &'a [Footprint],
+    /// The layers, in lower case, whose lines the runs replace, and those not all of whose runs were made: their lines go with their own runs only.
+    from: HashSet<String>,
+    partial: &'a HashSet<String>,
+    /// The blocks made inside a reference: that reference, and the block in the one that holds it.
+    nested: HashSet<(Handle, Handle)>,
+    mm: f64,
+}
+
+impl Replaced<'_> {
+    /// Whether the line from `a` to `b`, on `layer`, is part of a run made.
+    fn covers(&self, layer: &str, a: Vec2, b: Vec2) -> bool {
+        let layer = layer.to_lowercase();
+        let own = self.partial.contains(&layer);
+        let runs = self.done.iter().filter(|f| !own || f.layer == layer).map(|f| (f.axis, f.d));
+        in_footprint(runs, self.mm, a, b)
+    }
+
+    /// Whether all that shows in `block`, drawn in the reference `top` where `m` puts it, was made: the reference can then go whole.
+    fn whole(&self, d: &cadcraft_doc::Drawing, top: Handle, (block, layer): (&str, &str), m: Mat3, depth: u8) -> bool {
+        let Some(def) = d.block(block) else { return false };
+        def.entities.iter().filter(|e| e.common.visible).all(|e| {
+            let on = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };
+            let wanted = self.from.contains(&on.to_lowercase());
+            match &e.kind {
+                EntityKind::Insert(i) => {
+                    self.nested.contains(&(top, e.handle)) || (depth < 5 && self.whole(d, top, (&i.block, on), placing(d, i, m), depth + 1))
+                }
+                EntityKind::Line(_) | EntityKind::LwPolyline(_) => wanted && along(&e.kind, m, &|a, b| self.covers(on, a, b)),
+                // The size or the flow of the duct goes with it.
+                EntityKind::Text(t) => wanted || says_duct(&t.value),
+                EntityKind::MText(t) => wanted || says_duct(&t.contents),
+                _ => wanted,
+            }
+        })
+    }
+}
+
+/// Whether a text is the size, the flow or the altitude of a duct.
+fn says_duct(t: &str) -> bool {
+    flow_in(t).is_some() || diameter_in(t).is_some() || sides_in(t).is_some() || altitude_in(t).is_some()
+}
+
+impl Plan {
+    /// Adds to each layer asked for its lines inside the references whose name says nothing.
+    fn open_layers(&mut self, layers: &[Layer]) {
+        for l in layers {
+            let name = l.name.to_lowercase();
+            for (top, seg) in self.inner.remove(&name).unwrap_or_default() {
+                self.layers.entry(name.clone()).or_default().lines.push(seg);
+                match self.opened.iter_mut().find(|o| o.0 == top) {
+                    Some(o) => o.1.push(seg),
+                    None => self.opened.push((top, vec![seg])),
+                }
+            }
+        }
+    }
 }
 
 struct Plan {
@@ -217,6 +292,8 @@ struct Plan {
     guesses: HashMap<String, &'static str>,
     /// The references whose drawing gave duct lines to their layers (a straight or flexible duct drawn as a block), with those lines.
     opened: Vec<(Handle, Vec<Seg>)>,
+    /// The lines on the other layers inside those references, by layer in lower case: they are read when that layer is asked for.
+    inner: HashMap<String, Vec<(Handle, Seg)>>,
     /// Each text with the line it spans (along its direction, its likely length).
     labels: Vec<(Seg, String)>,
 }
@@ -395,15 +472,7 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
 
 /// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
 /// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
-fn hide_sources(
-    s: &mut Session,
-    wanted: &HashSet<String>,
-    done: &[(Seg, f64)],
-    placed: &HashSet<Handle>,
-    spots: &[(String, Vec2, f64)],
-    off: &[String],
-    mm: f64,
-) -> Result<()> {
+fn hide_sources(s: &mut Session, made: &Replaced, placed: &HashSet<Handle>, spots: &[(String, Vec2, f64)], off: &[String]) -> Result<()> {
     let d = s.doc()?;
     // A piece of a symbol: on its layer, its middle near the symbol, and small (the wire drawn from it to its unit stays).
     let in_symbol = |e: &cadcraft_doc::Entity| {
@@ -421,14 +490,15 @@ fn hide_sources(
             }
         })
     };
-    let inside = |a: Vec2, b: Vec2| in_footprint(done, mm, a, b);
     let hide: Vec<_> = s
         .doc()?
         .model
         .iter()
         .filter(|e| e.common.visible)
         .filter(|e| {
-            placed.contains(&e.handle) || in_symbol(e) || (wanted.contains(&e.common.layer.to_lowercase()) && along(&e.kind, Mat3::IDENTITY, &inside))
+            placed.contains(&e.handle)
+                || in_symbol(e)
+                || (made.from.contains(&e.common.layer.to_lowercase()) && along(&e.kind, Mat3::IDENTITY, &|a, b| made.covers(&e.common.layer, a, b)))
         })
         .map(|e| e.handle)
         .collect();
@@ -469,16 +539,9 @@ fn along(kind: &EntityKind, m: Mat3, inside: &dyn Fn(Vec2, Vec2) -> bool) -> boo
     }
 }
 
-/// Hides, inside the references that hold more than the runs made (a whole plan can be one block), the lines of those runs. A block drawn at
+/// Hides, inside the references that hold more than what was made (a whole plan can be one block), the lines of the runs and the blocks made. A block drawn at
 /// several places is left as it is: its other references would lose them too.
-fn hide_inside(
-    s: &mut Session,
-    opened: &[(Handle, Vec<Seg>)],
-    wanted: &HashSet<String>,
-    done: &[(Seg, f64)],
-    placed: &HashSet<Handle>,
-    mm: f64,
-) -> Result<()> {
+fn hide_inside(s: &mut Session, made: &Replaced, tops: &[Handle]) -> Result<()> {
     let d = s.doc()?;
     let mut drawn: HashMap<String, usize> = HashMap::new();
     let all = d.model.iter().chain(d.layouts.iter().flat_map(|l| l.entities.iter())).chain(d.blocks.values().flat_map(|b| b.entities.iter()));
@@ -487,22 +550,23 @@ fn hide_inside(
             *drawn.entry(i.block.to_lowercase()).or_default() += 1;
         }
     }
-    let inside = |a: Vec2, b: Vec2| in_footprint(done, mm, a, b);
-    let tops = opened.iter().filter(|(h, l)| !placed.contains(h) && l.iter().any(|l| inside(l.a, l.b))).filter_map(|(h, _)| d.entity(*h));
-    let mut next: Vec<(&cadcraft_doc::Entity, Mat3, &str, u8)> = tops.map(|e| (&**e, Mat3::IDENTITY, e.common.layer.as_str(), 0)).collect();
+    let mut next: Vec<(&cadcraft_doc::Entity, Mat3, (Handle, &str), u8)> =
+        tops.iter().filter_map(|h| d.entity(*h)).map(|e| (&**e, Mat3::IDENTITY, (e.handle, e.common.layer.as_str()), 0)).collect();
     let mut hide: Vec<(String, Handle)> = Vec::new();
-    while let Some((e, outer, layer, depth)) = next.pop() {
+    while let Some((e, outer, (top, layer), depth)) = next.pop() {
         let EntityKind::Insert(i) = &e.kind else { continue };
         let Some(b) = d.block(&i.block).filter(|b| b.xref_path.is_none() && drawn.get(&i.block.to_lowercase()) == Some(&1)) else { continue };
         let m = placing(d, i, outer);
         for e in b.entities.iter().filter(|e| e.common.visible) {
             // An object on layer 0 takes the layer of its reference.
             let on = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };
-            if matches!(e.kind, EntityKind::Insert(_)) {
+            if matches!(e.kind, EntityKind::Insert(_)) && !made.nested.contains(&(top, e.handle)) {
                 if depth < 5 {
-                    next.push((e, m, on, depth + 1));
+                    next.push((e, m, (top, on), depth + 1));
                 }
-            } else if wanted.contains(&on.to_lowercase()) && along(&e.kind, m, &inside) {
+            } else if made.nested.contains(&(top, e.handle))
+                || (made.from.contains(&on.to_lowercase()) && along(&e.kind, m, &|a, b| made.covers(on, a, b)))
+            {
                 hide.push((b.name.clone(), e.handle));
             }
         }
@@ -538,15 +602,21 @@ fn apply_edit(m: &mut Make, e: &Value) -> Result<()> {
             (None, _) => Vec::new(),
         };
     } else if kind == "rect" {
+        // With no other height given, it keeps the one it has.
+        let height = m.call["height"].as_f64().unwrap_or(300.0);
         let (w, h) = match size.as_deref().and_then(sides_in) {
             Some(x) => x,
-            None => (size.as_deref().and_then(leading_number).unwrap_or(m.d), 300.0),
+            None => (size.as_deref().and_then(leading_number).unwrap_or(m.d), height),
         };
         m.call = json!({ "points": points, "width": w, "height": h, "air": air });
         (m.d, m.size) = (w, format!("{w}x{h}"));
     } else {
         let d = size.as_deref().and_then(leading_number).unwrap_or(m.d);
+        let flexible = keep(&m.call, "flexible");
         m.call = json!({ "points": points, "diameter": d, "air": air });
+        if let Some(f) = flexible {
+            m.call["flexible"] = f;
+        }
         (m.d, m.size) = (d, format!("Ø{d}"));
     }
     if let Some(a) = altitude {
@@ -583,17 +653,16 @@ fn asked_layers(p: &Value) -> Result<Vec<Layer>> {
     Ok(out)
 }
 
-/// The references picked on the plan for a block (`only`: handles), by block name.
-fn picked_blocks(p: &Value) -> HashMap<String, HashSet<Handle>> {
+/// The references picked on the plan for a block (`only`: handles, none of them for an empty list), by block name.
+fn picked_blocks(p: &Value) -> Result<HashMap<String, HashSet<Handle>>> {
     let mut out = HashMap::new();
     for item in p.get("blocks").and_then(Value::as_array).into_iter().flatten() {
         let Some(name) = str_param(item, "name") else { continue };
-        let only: HashSet<Handle> = item["only"].as_array().into_iter().flatten().filter_map(|v| v.as_str().and_then(Handle::parse_hex)).collect();
-        if !only.is_empty() {
-            out.insert(name.to_string(), only);
-        }
+        let Some(list) = item.get("only").filter(|v| !v.is_null()) else { continue };
+        let only: Option<HashSet<Handle>> = list.as_array().and_then(|a| a.iter().map(|v| v.as_str().and_then(Handle::parse_hex)).collect());
+        out.insert(name.to_string(), only.ok_or_else(|| bad("ductconvert", "`only` of a block is a list of handles"))?);
     }
-    out
+    Ok(out)
 }
 
 /// The flexible ducts of a layer, round whatever the layer, each with the air of the terminal at one of its ends when nothing else says it.
@@ -726,7 +795,7 @@ fn not_covered(lines: &[Seg], runs: &[Run], flexible: &[Make], wanted: &[(&Block
             l.a.dist(b.centre) <= reach && l.b.dist(b.centre) <= reach
         })
     };
-    lines.iter().filter(|l| !in_footprint(&made, mm, l.a, l.b) && !in_block(l)).map(|l| (l.a + l.b) * 0.5).collect()
+    lines.iter().filter(|l| !in_footprint(made.iter().copied(), mm, l.a, l.b) && !in_block(l)).map(|l| (l.a + l.b) * 0.5).collect()
 }
 
 /// What each layer would give as ducts of any section, flexible ones drawn as bellows included (a layer may hold nothing else).
@@ -845,7 +914,7 @@ fn edit_runs(makes: &mut [Make], p: &Value, mm: f64) -> (HashSet<String>, Vec<St
     let only: Option<HashSet<&str>> = p.get("only").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect());
     let (mut partial, mut problems) = (HashSet::new(), Vec::new());
     for m in makes {
-        let key = key_of(m.axis, mm);
+        let key = key_of(&m.layer, m.axis, mm);
         let edit = edits.get(key.as_str());
         m.skip = edit.is_some_and(|e| bool_or(e, "skip", false)) || only.as_ref().is_some_and(|k| !k.contains(key.as_str()));
         if m.skip {
@@ -880,7 +949,9 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CMD, "`layers` or `blocks` is required"));
     }
     let known = asked.or_else(|| super::planunit::real(s.doc().ok()?));
-    let plan = read(s, known.map_or(HvacUnits::of(s.doc()?).mm_per_unit, |u| u.1))?;
+    let mut plan = read(s, known.map_or(HvacUnits::of(s.doc()?).mm_per_unit, |u| u.1))?;
+    plan.open_layers(&layers);
+    let plan = plan;
     let drawn = |name: &str| plan.layers.get(&name.to_lowercase());
     let declared = HvacUnits::of(s.doc()?).mm_per_unit;
     let (unit, mm, insunits) = drawn_unit(s.doc()?, &plan, known);
@@ -892,15 +963,20 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     let found = layer_counts(&plan, mm);
 
     // `only` on a block: just the references picked on the plan, not all that carry its name.
-    let only = picked_blocks(p);
+    let only = picked_blocks(p)?;
     let (symbols, symbol_kinds) = layer_symbols(&layers, &plan);
-    let wanted: Vec<(&Block, &(String, bool, String))> = plan
+    // What each reference becomes, settled once for all that reads it.
+    let becomes: Vec<(&Block, (String, bool, String))> = plan
         .blocks
         .iter()
         .filter(|b| only.get(&b.name).is_none_or(|h| h.contains(&b.handle)))
-        .filter_map(|b| Some((b, blocks.get(&b.name)?)))
-        .chain(symbols.iter().filter_map(|b| Some((b, symbol_kinds.get(&b.name)?))))
+        .filter_map(|b| {
+            let (kind, save, air) = blocks.get(&b.name)?;
+            Some((b, (kind_here(&plan, b, kind).to_string(), *save, air.clone())))
+        })
         .collect();
+    let wanted: Vec<(&Block, &(String, bool, String))> =
+        becomes.iter().map(|(b, k)| (*b, k)).chain(symbols.iter().filter_map(|b| Some((b, symbol_kinds.get(&b.name)?)))).collect();
     if wanted.len() > MAX_BLOCKS {
         return Err(bad(CMD, format!("at most {MAX_BLOCKS} blocks at a time")));
     }
@@ -958,14 +1034,19 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         saved: HashSet::new(),
         terminals: Vec::new(),
         axes: Vec::new(),
+        notes: Vec::new(),
     };
+    // What was really drawn: the footprints of the runs, and the blocks made inside a reference.
+    let mut done: Vec<Footprint> = Vec::new();
+    let mut nested: HashSet<(Handle, Handle)> = HashSet::new();
     if !preview && !(makes.is_empty() && wanted.is_empty() && cables.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
         if mm != declared {
             s.doc_mut()?.header.set_i64("INSUNITS", insunits);
         }
         if !one_by_one {
-            let (made_cables, cable_problems) = make_cables(s, &cables, mm);
+            let (made_cables, cable_problems, cable_runs) = make_cables(s, &cables, mm);
+            done.extend(cable_runs);
             handles.extend(made_cables);
             problems.extend(cable_problems);
         }
@@ -976,8 +1057,6 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         };
         let mut ducts: Vec<(Seg, Vec<Value>)> = Vec::new();
         let mut runs = super::duct::Runs::of(s.doc()?);
-        // What was really drawn: the footprints of the runs, and the block names placed.
-        let mut done: Vec<(Seg, f64)> = Vec::new();
         for m in makes.iter().filter(|m| !m.skip) {
             let made = if PIPES.contains(&m.kind.as_str()) {
                 super::pipe::pipeadd_unnamed(s, &m.call)
@@ -987,7 +1066,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             match made {
                 Ok(v) => {
                     let new = v["handles"].as_array().cloned().unwrap_or_default();
-                    done.push((m.axis, if PIPES.contains(&m.kind.as_str()) { 0.0 } else { m.d }));
+                    done.push(Footprint { layer: m.layer.to_lowercase(), axis: m.axis, d: if PIPES.contains(&m.kind.as_str()) { 0.0 } else { m.d } });
                     if !PIPES.contains(&m.kind.as_str()) {
                         ducts.push((m.axis, new.clone()));
                         ctx.axes.push(m.axis);
@@ -1004,11 +1083,16 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         super::network::propagate(s);
         let plenums = plenum_zones(&wanted, mm);
         // Units and terminals first: an accessory needs the duct it sits on.
-        for (b, (kind, save, air)) in &wanted {
-            if reduced.contains(&b.handle) {
+        for (k, (b, (kind, save, air))) in wanted.iter().enumerate() {
+            // (What is made inside a reference is set aside there: the reference may hold much more.)
+            let set_aside = |placed: &mut HashSet<Handle>, nested: &mut HashSet<(Handle, Handle)>| match b.nested {
+                Some(own) => nested.insert((b.handle, own)),
+                None => placed.insert(b.handle),
+            };
+            if let Some(axes) = reduced.get(&k) {
                 // (A reducer is two runs: its drawing goes once both are made.)
-                if b.lines.iter().all(|l| in_footprint(&done, mm, l.a, l.b)) || !one_by_one {
-                    placed.insert(b.handle);
+                if axes.iter().all(|a| done.iter().any(|f| f.axis.a.near(a.a, 1e-9) && f.axis.b.near(a.b, 1e-9))) {
+                    set_aside(&mut placed, &mut nested);
                 }
                 continue;
             }
@@ -1037,16 +1121,16 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
                     } else if let Err(e) = super::duct::run_ductedit(s, &json!({ "handles": near, "air": air })) {
                         refuse(&b.name, e);
                     } else if replaced {
-                        placed.insert(b.handle);
+                        set_aside(&mut placed, &mut nested);
                     }
                 } else if replaced {
-                    placed.insert(b.handle);
+                    set_aside(&mut placed, &mut nested);
                 }
                 continue;
             }
-            match place(s, b, kind_here(&plan, b, kind), *save, &mut ctx) {
+            match place(s, b, kind, *save, &mut ctx) {
                 Ok(v) => {
-                    placed.insert(b.handle);
+                    set_aside(&mut placed, &mut nested);
                     handles.extend(v.as_array().into_iter().flatten().cloned());
                 }
                 Err(e) => refuse(&b.name, e),
@@ -1058,16 +1142,29 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         {
             refuse("connect", e);
         }
+        problems.extend(ctx.notes.drain(..).take(MAX_PROBLEMS));
         show_made(s, &handles)?;
         if bool_or(p, "hide", false) {
             let (from, off) = layers_made(&layers, &makes, &partial, one_by_one);
             // The drawing of each symbol made a device (its letters, its number in a box beside it): within five radii of its circle.
             let spots: Vec<(String, Vec2, f64)> =
                 symbols.iter().filter(|b| placed.contains(&b.handle)).map(|b| (b.layer.to_lowercase(), b.centre, 2.5 * b.size.0)).collect();
-            // A duct drawn as a block is set aside once the runs made cover all its lines.
-            placed.extend(plan.opened.iter().filter(|(_, l)| l.iter().all(|l| in_footprint(&done, mm, l.a, l.b))).map(|(h, _)| *h));
-            hide_inside(s, &plan.opened, &from, &done, &placed, mm)?;
-            hide_sources(s, &from, &done, &placed, &spots, &off, mm)?;
+            let made = Replaced { done: &done, from, partial: &partial, nested, mm };
+            // A reference that was opened goes whole once all it shows is made; else what was made goes, inside it.
+            let mut tops: Vec<Handle> =
+                plan.opened.iter().map(|(h, _)| *h).chain(made.nested.iter().map(|n| n.0)).filter(|h| !placed.contains(h)).collect();
+            tops.sort();
+            tops.dedup();
+            let d = s.doc()?;
+            let (whole, some): (Vec<Handle>, Vec<Handle>) = tops.into_iter().partition(|h| {
+                d.entity(*h).is_some_and(|e| match &e.kind {
+                    EntityKind::Insert(i) => made.whole(d, *h, (&i.block, &e.common.layer), placing(d, i, Mat3::IDENTITY), 0),
+                    _ => false,
+                })
+            });
+            placed.extend(whole);
+            hide_inside(s, &made, &some)?;
+            hide_sources(s, &made, &placed, &spots, &off)?;
         }
     }
 
@@ -1089,12 +1186,12 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         "layerKind": s.doc()?.layers.iter().map(|l| (l.name.clone(), json!(guess_layer(&l.name)))).filter(|(_, k)| k != "auto").collect::<serde_json::Map<_, _>>(),
         "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": plan.guesses.get(*name).copied().unwrap_or_else(|| guess(name)), "air": guess_air(name),
             "fromLayer": guess(name) == "ignore" && plan.guesses.get(*name).is_some_and(|g| g.ends_with("Terminal")),
-            "nested": plan.blocks.iter().filter(|b| b.name == **name).all(|b| b.nested) })).collect::<Vec<_>>(),
+            "nested": plan.blocks.iter().filter(|b| b.name == **name).all(|b| b.nested.is_some()) })).collect::<Vec<_>>(),
         "objects": if one_by_one { 0 } else { wanted.len() + cable_lines(&cables) },
         "list": makes.iter().zip(&guesses).take(MAX_LIST).map(|(m, guess)| {
             let (a, b) = (m.axis.a, m.axis.b);
             json!({
-                "key": key_of(m.axis, mm), "skip": m.skip, "width": m.d, "layer": m.layer, "as": m.kind, "found": m.found, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length,
+                "key": key_of(&m.layer, m.axis, mm), "skip": m.skip, "width": m.d, "layer": m.layer, "as": m.kind, "found": m.found, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length,
                 "air": m.call["air"], "guess": guess,
             })
         }).collect::<Vec<_>>(),

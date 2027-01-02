@@ -3,8 +3,9 @@
 
 use cadcraft_geom::Vec2;
 
+use super::super::elbows::RunParams;
 use super::super::{HvacUnits, accessory_of, ahu_of, ducted_terminal_of, equipment_of, riser_of};
-use super::{AXIS_REACH, duct_of};
+use super::{AXIS_REACH, DuctParams, duct_of};
 use crate::{EntityKind, Handle, Result, level_of, same_level};
 
 /// Two ends this close are on one node, mm.
@@ -12,6 +13,7 @@ const MEET_MM: f64 = 10.0;
 
 struct Run {
     handle: Handle,
+    params: DuctParams,
     ends: [Vec2; 2],
     half: f64,
     /// How far each end goes.
@@ -39,19 +41,20 @@ impl crate::Drawing {
         if before.len() != after.len() || before.iter().zip(after).all(|(a, b)| a.dist(*b) <= still) {
             return Ok(());
         }
+        let Some(space) = self.space_of(h).and_then(|s| self.space(&s)) else { return Ok(()) };
         let level = self.entity(h).and_then(|e| level_of(e));
         let here = |e: &crate::Entity| same_level(level.as_deref(), level_of(e).as_deref());
         let tol = units.to_units(MEET_MM);
         let mut runs: Vec<Run> = Vec::new();
-        for e in self.model.iter().filter(|e| here(e)) {
+        for e in space.iter().filter(|e| here(e)) {
             if let (Some(p), Some((_, a, b))) = (duct_of(e), self.duct_ends(e.handle)) {
                 let half = p.units.to_units(p.plan_width_mm()) / 2.0;
-                runs.push(Run { handle: e.handle, ends: [a, b], half, by: [Vec2::ZERO; 2], done: false });
+                runs.push(Run { handle: e.handle, params: p, ends: [a, b], half, by: [Vec2::ZERO; 2], done: false });
             }
         }
         // What stays where it is, with how far from its centre a duct is still on it.
         let mut fixed: Vec<(Vec2, f64)> = Vec::new();
-        for e in self.model.iter().filter(|e| e.handle != h && here(e)) {
+        for e in space.iter().filter(|e| e.handle != h && here(e)) {
             let EntityKind::Insert(i) = &e.kind else { continue };
             let half = ducted_terminal_of(e)
                 .map(|t| t.half())
@@ -99,7 +102,7 @@ impl crate::Drawing {
                 let (t, off) = run.place(p);
                 (off <= reach && t >= -reach && t <= len + reach).then_some(())
             };
-            for (j, o) in runs.iter().enumerate().filter(|(j, o)| *j != k && !o.done) {
+            for (j, o) in runs.iter().enumerate().filter(|(j, o)| *j != k && !o.done && run.params.same_network(&o.params)) {
                 for (s, end) in o.ends.iter().enumerate() {
                     let near_collar = before.iter().any(|b| b.dist(*end) <= tol);
                     if !near_collar && (far.dist(*end) <= tol.max(2.0 * AXIS_REACH * half) || on(*end, tol.max(half)).is_some()) {
@@ -108,7 +111,7 @@ impl crate::Drawing {
                     }
                 }
             }
-            for e in self.model.iter().filter(|e| here(e) && accessory_of(e).is_some()) {
+            for e in space.iter().filter(|e| here(e) && accessory_of(e).is_some()) {
                 if let EntityKind::Insert(i) = &e.kind
                     && on(i.insert.xy(), tol.max(2.0 * AXIS_REACH * half)).is_some()
                     && !accessories.iter().any(|a| a.0 == e.handle)

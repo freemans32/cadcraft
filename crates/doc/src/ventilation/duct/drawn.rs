@@ -27,6 +27,8 @@ pub(super) const GORE_DEG: f64 = 22.5;
 
 /// Most flanges or sleeves along one run.
 pub(super) const MAX_JOINTS: usize = 400;
+/// The most pieces a run is counted in: the longest run in the shortest pieces has fewer.
+const MAX_PIECES: usize = 200_000;
 
 /// The rings drawn across each elbow of a step on a round duct, by how far the tube leans there (degrees): a 45° elbow of two gores and two half gores.
 /// The joint itself (0°) is a straight line.
@@ -267,7 +269,14 @@ impl DuctParams {
 
     /// The true length of the run, metres: its length in plan, and its rise if it slopes. It is what loses pressure and what is bought.
     pub fn length_m(&self) -> f64 {
-        self.plan_length_m().hypot(self.rise_mm() / 1000.0) + self.extra_m
+        let straight_m = self.straight_mm() / 1000.0;
+        self.plan_length_m() + (straight_m.hypot(self.rise_mm() / 1000.0) - straight_m) + self.extra_m
+    }
+
+    /// How many times longer than in plan the straight part is, for its slope.
+    pub(in crate::ventilation) fn slope_factor(&self) -> f64 {
+        let straight = self.straight_mm();
+        if straight > 0.0 { straight.hypot(self.rise_mm()) / straight } else { 1.0 }
     }
 
     /// The length of a piece of this run, mm: 3 m for a round duct, the run's own (1.5 m unless set) for a rectangular one.
@@ -283,10 +292,13 @@ impl DuctParams {
     fn sleeve_xs(&self, (x0, x1): (f64, f64), extra: f64, margin_mm: f64) -> Vec<f64> {
         let u = |mm: f64| self.units.to_units(mm);
         let (spacing, used, margin) = (u(self.piece_spacing_mm()), u(self.piece_used_mm % self.piece_spacing_mm()), u(margin_mm));
-        (1..=MAX_JOINTS)
+        // Measured along the duct, then brought back to the plan.
+        let slope = self.slope_factor();
+        (1..=MAX_PIECES)
             .map(|k| spacing * k as f64 - used)
-            .take_while(|d| *d <= x1 - x0 + extra - margin)
+            .take_while(|d| *d <= (x1 - x0) * slope + extra - margin)
             .filter(|d| *d >= margin)
+            .map(|d| d / slope)
             .map(|d| if self.piece_from_end { x1 - d } else { x0 + d })
             .collect()
     }
@@ -299,7 +311,13 @@ impl DuctParams {
         // Every piece length from the run's start.
         let u = |mm: f64| self.units.to_units(mm);
         let margin = u(margin_mm);
-        (1..=MAX_JOINTS).map(|k| u(self.piece_spacing_mm() * k as f64)).take_while(|x| *x <= x1 - margin).filter(|x| *x >= x0 + margin).collect()
+        let slope = self.slope_factor();
+        let plan = |d: f64| if d <= x0 { d } else { x0 + (d - x0) / slope };
+        (1..=MAX_PIECES)
+            .map(|k| plan(u(self.piece_spacing_mm() * k as f64)))
+            .take_while(|x| *x <= x1 - margin)
+            .filter(|x| *x >= x0 + margin)
+            .collect()
     }
 
     /// Whether this run can go on with the length of duct `up` left (the offcut of a length cut at the joint): both rigid and round, of one diameter.
@@ -317,14 +335,13 @@ impl DuctParams {
         if self.shape != DuctShape::Round || self.flexible {
             return 0;
         }
-        let extra = self.units.to_units((self.length_m() - self.plan_length_m()) * 1000.0);
+        let extra = self.units.to_units(self.extra_m * 1000.0);
         self.sleeve_xs(self.straight_range(), extra, 2.0 * SLEEVE_MM.0).len()
     }
 
     /// What is left of the piece in use where the run's straight part ends (the offcut the next run goes on with), mm.
     pub fn piece_used_at_exit_mm(&self) -> f64 {
-        let (x0, x1) = self.straight_range();
-        (self.piece_used_mm + (x1 - x0) * self.units.mm_per_unit) % self.piece_spacing_mm()
+        (self.piece_used_mm + self.straight_mm().hypot(self.rise_mm())) % self.piece_spacing_mm()
     }
 
     /// A step: two 45° elbows, with the inclined run between them, and the change of altitude and the angle written above it. Each elbow is drawn as the
@@ -410,7 +427,7 @@ impl DuctParams {
             }
         }
         // Along the straight run, kept clear of its ends (two joint widths) and of the stretches that pass under another duct.
-        for x in self.joint_xs((x0, x1), 2.0 * len) {
+        for x in self.joint_xs((x0, x1), 2.0 * len).into_iter().take(MAX_JOINTS) {
             if solid.iter().any(|(s, e)| x >= *s && x <= *e) {
                 out.push(band(x));
             }
@@ -524,7 +541,11 @@ impl DuctParams {
         let (x0, x1) = self.straight_range();
         let (trim0, trim1) = (self.units.to_units(self.trim_start_mm), self.units.to_units(self.trim_end_mm));
         // The stretches drawn: the run less where it passes under another duct.
-        let solid = self.solid_stretches(x0, x1);
+        let mut solid = self.solid_stretches(x0, x1);
+        if solid.is_empty() && cone.is_some() && x1 <= x0 {
+            // The cone takes all the run: its sides are drawn all the same.
+            solid.push((x0, x1));
+        }
         for sign in [1.0, -1.0] {
             for (k, (s, e)) in solid.iter().copied().enumerate() {
                 let mut pts = Vec::new();

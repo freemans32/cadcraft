@@ -69,7 +69,7 @@ pub(in crate::cmd) fn has_body(d: &cadcraft_doc::Drawing, block: &str, all: &cad
         rotation: 0.0,
         lines: block_lines(d, block, Mat3::IDENTITY),
         layer: String::new(),
-        nested: false,
+        nested: None,
     };
     body(&b, mm).is_some()
 }
@@ -107,7 +107,7 @@ pub(super) fn layer_symbols(layers: &[Layer], plan: &Plan) -> (Vec<Block>, HashM
             rotation: 0.0,
             lines: Vec::new(),
             layer: l.name.clone(),
-            nested: false,
+            nested: None,
         }));
         kinds.insert(l.name.clone(), (l.kind.clone(), false, "auto".to_string()));
     }
@@ -138,6 +138,8 @@ pub(super) struct Placing<'a> {
     pub(super) terminals: Vec<Value>,
     /// The axes of the ducts just made, where an accessory is put.
     pub(super) axes: Vec<Seg>,
+    /// What could not be done of an object that was made all the same.
+    pub(super) notes: Vec<String>,
 }
 
 /// The cooling and heating powers of an indoor unit, kW: written in the label nearest to it within 1.5 m (« P.F : 3,4kW », « P.C : 4,2kW »;
@@ -221,7 +223,10 @@ pub(super) fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mu
         Ok(Value::Array(handles))
     } else if kind == TRANSFER {
         // The nearest in width: its name says the size of the plan's when none fits.
-        let made = super::super::hvac::run_airterminaladd(s, &json!({ "at": at, "type": "transfer", "flow": near_within(ctx.labels, Seg { a: b.centre, b: b.centre }, mm, 500.0, flow_in), "rotation": b.rotation }))?;
+        let made = super::super::hvac::run_airterminaladd(
+            s,
+            &json!({ "at": at, "type": "transfer", "flow": near_within(ctx.labels, Seg { a: b.centre, b: b.centre }, mm, 500.0, flow_in), "rotation": b.rotation }),
+        )?;
         Ok(made["handles"].clone())
     } else if AHUS.contains(&kind) {
         let call = json!({ "at": at, "type": kind, "width": length, "depth": width, "rotation": b.rotation });
@@ -285,9 +290,15 @@ pub(super) fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mu
         if water && chosen.is_none() {
             edit["pipes"] = json!(if b.name.to_lowercase().contains("4 tubes") { 4 } else { 2 });
         }
-        super::super::equipment::run_edit(s, &edit)?;
-        if save && ctx.saved.insert(b.name.clone()) {
-            super::super::equipment::run_model_save(s, &json!({ "handle": made["handle"], "name": model_name(&b.name) }))?;
+        // The unit is there: what is refused of it is told, and it stays listed.
+        if let Err(e) = super::super::equipment::run_edit(s, &edit) {
+            ctx.notes.push(format!("{}: {e}", b.name));
+        }
+        if save
+            && ctx.saved.insert(b.name.clone())
+            && let Err(e) = super::super::equipment::run_model_save(s, &json!({ "handle": made["handle"], "name": model_name(&b.name) }))
+        {
+            ctx.notes.push(format!("{}: {e}", b.name));
         }
         Ok(json!([made["handle"]]))
     } else {
@@ -306,16 +317,16 @@ pub(super) fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mu
 }
 
 /// The reducers drawn as blocks with no duct through them: their two ends are measured on the drawing and each becomes the two runs a reducer
-/// joins, CADCraft drawing the cone between them. Returns the references that were turned into runs.
+/// joins, CADCraft drawing the cone between them. Returns those turned into runs, by their place in `wanted`, each with the axes of its two runs.
 pub(super) fn block_reducers(
     wanted: &[(&Block, &(String, bool, String))],
     makes: &mut Vec<Make>,
     labels: &[(Seg, String)],
     mm: f64,
     warnings: &mut Vec<Value>,
-) -> HashSet<Handle> {
-    let mut reduced = HashSet::new();
-    for (b, (kind, _, air)) in wanted {
+) -> HashMap<usize, [Seg; 2]> {
+    let mut reduced = HashMap::new();
+    for (k, (b, (kind, _, air))) in wanted.iter().enumerate() {
         let reach = b.size.0.max(b.size.1) / 2.0 + 100.0 / mm;
         if kind != FITTING || makes.iter().any(|m| distance(m.axis, b.centre) <= reach) {
             continue;
@@ -323,8 +334,8 @@ pub(super) fn block_reducers(
         let Some(mut two) = reducer_runs(b, mm) else { continue };
         let layer = Layer { name: b.layer.clone(), kind: "rect".to_string(), ask: json!({ "name": b.layer, "air": air }) };
         close_transitions(&mut two, mm);
+        reduced.insert(k, two.map(|r| r.axis));
         makes.extend(two.into_iter().map(|r| make(&layer, r, labels, mm, warnings)));
-        reduced.insert(b.handle);
     }
     reduced
 }
@@ -355,5 +366,5 @@ pub(super) fn outlets_of(wanted: &[(&Block, &(String, bool, String))]) -> Vec<(V
 pub(super) fn blocks_left(plan: &Plan, placed: &HashSet<Handle>, wanted: &[(&Block, &(String, bool, String))]) -> Vec<Vec2> {
     let used =
         |b: &Block| placed.contains(&b.handle) || plan.opened.iter().any(|(h, _)| *h == b.handle) || wanted.iter().any(|(w, _)| w.handle == b.handle);
-    plan.blocks.iter().filter(|b| !b.nested && duct_layer(&b.layer) && !used(b)).map(|b| b.centre).collect()
+    plan.blocks.iter().filter(|b| b.nested.is_none() && duct_layer(&b.layer) && !used(b)).map(|b| b.centre).collect()
 }

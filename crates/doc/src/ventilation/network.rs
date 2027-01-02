@@ -209,7 +209,10 @@ impl crate::Drawing {
                 collar_levels.insert(*handle, given);
             }
         }
+        let typed_flows =
+            ahus.iter().map(|(h, p, ..)| (*h, AirDirection::ALL.iter().filter_map(|a| p.typed_flow(*a).map(|f| (*a, f))).collect())).collect();
         let mut scan = Scan {
+            typed_flows,
             collar_levels,
             ducts: &ducts,
             terminals: &terminals,
@@ -411,13 +414,16 @@ impl crate::Drawing {
         for (h, storey) in ducts {
             let mut at = h;
             // The nearest crossing along what is left of the duct, until none is.
-            while let Some((_, a, b)) = self.duct_ends(at) {
+            while let Some((params, a, b)) = self.duct_ends(at) {
+                let wide = params.units.to_units(params.plan_width_mm());
                 let hit = zones
                     .iter()
                     .filter(|z| z.1 == storey)
                     .flat_map(|(poly, _)| poly.iter().zip(poly.iter().cycle().skip(1)))
                     .filter_map(|(c, d)| segments_cross(a, b, *c, *d))
                     .filter(|p| p.dist(a) > tol && p.dist(b) > tol)
+                    // (too near an end to be cut: the next one is)
+                    .filter(|p| super::duct::interior_cut(a, b, wide, *p, tol).is_some())
                     .min_by(|x, y| x.dist(a).total_cmp(&y.dist(a)));
                 let Some(p) = hit else { break };
                 if total >= MAX_DUCTS {
@@ -745,6 +751,8 @@ fn bare_elbow_turn(nodes: &[Node], n: &Node) -> Option<f64> {
 /// What reading the networks of a drawing shares: the objects found, and which ducts and
 /// terminals the units read so far have used.
 struct Scan<'a> {
+    /// The flows typed on each unit, by direction.
+    typed_flows: std::collections::HashMap<Handle, Vec<(AirDirection, f64)>>,
     /// The altitude given to the collars of each unit: where the tip of the collar is, the direction of its air and the altitude, mm.
     collar_levels: std::collections::HashMap<Handle, Vec<(Vec2, AirDirection, f64)>>,
     ducts: &'a [Duct],
@@ -937,7 +945,7 @@ impl Scan<'_> {
                 append_tree(slot, tree);
             }
         }
-        self.flow_open_ends(&mut by_air);
+        self.flow_open_ends(ahu, &mut by_air);
         let mut nets: Vec<DuctNetwork> =
             airs.iter().zip(&by_air).filter(|(_, nodes)| !nodes.is_empty()).map(|(air, nodes)| self.build(ahu, *air, nodes)).collect();
         // A stub one tree left out that another tree sizes is not left out.
@@ -952,10 +960,10 @@ impl Scan<'_> {
         nets
     }
 
-    /// Gives each open end its flow: the one set on its duct, else its share of what the opposite
+    /// Gives each open end its flow: the one set on its duct, else its share of the flow typed on the unit, else of what the opposite
     /// direction of the unit carries (fresh air of the supply, exhaust of the extract, and each of
     /// supply and extract of the other). An open end with no flow is left out, as a duct to nowhere.
-    fn flow_open_ends(&self, by_air: &mut [Vec<Node>; 4]) {
+    fn flow_open_ends(&self, ahu: Handle, by_air: &mut [Vec<Node>; 4]) {
         let airs = AirDirection::ALL;
         let carried = |nodes: &[Node]| nodes.iter().filter(|n| !n.open).filter_map(|n| n.terminal).map(|t| t.1).sum::<f64>();
         for (k, air) in airs.iter().enumerate() {
@@ -967,6 +975,8 @@ impl Scan<'_> {
             };
             let balance = airs.iter().position(|a| *a == opposite).and_then(|o| by_air.get(o)).map_or(0.0, |n| carried(n));
             let Some(nodes) = by_air.get_mut(k) else { continue };
+            let typed = self.typed_flows.get(&ahu).and_then(|t| t.iter().find(|(a, _)| a == air)).map(|(_, f)| f - carried(nodes));
+            let balance = typed.filter(|f| *f > 0.0).unwrap_or(balance);
             let set = |n: &Node| self.ducts.get(n.duct).and_then(|d| d.params.open_flow_m3h).filter(|f| *f > 0.0);
             let fixed: f64 = nodes.iter().filter(|n| n.open).filter_map(set).sum();
             let unset = nodes.iter().filter(|n| n.open && set(n).is_none()).count();

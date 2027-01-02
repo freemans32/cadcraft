@@ -2930,3 +2930,133 @@ fn a_run_that_slopes_down_to_the_next_one_makes_no_step_as_well_and_a_short_run_
     assert_eq!(s.altitude_along_mm(s.trim_start_mm / 2.0), Some(2400.0));
     assert_eq!(d.draw_duct_elbows(&Space::Model).unwrap(), 0, "and that is all");
 }
+
+fn read(d: &Drawing, h: Handle) -> DuctParams {
+    duct_of(d.entity(h).unwrap()).unwrap()
+}
+
+#[test]
+fn a_duct_cut_in_two_shares_out_its_fittings_and_its_extra_length() {
+    let mut d = Drawing::new_metric();
+    let h = add_duct(&mut d, (0.0, 0.0), (6000.0, 0.0));
+    let mut p = read(&d, h);
+    p.extra_m = 5.0;
+    p.reducer = Some(DuctReducer { from_mm: 400.0, at_end: false, across_mm: 0.0, from_size: None });
+    p.elbow = Some(DuctElbow { angle_deg: 90.0, radius_mm: 200.0, at_end: true });
+    p.trim_end_mm = 200.0;
+    d.regenerate_duct(h, &p).unwrap();
+    let whole = p.length_m();
+    let second = d.split_duct_at(&Space::Model, h, Vec2::new(3000.0, 0.0), 10.0).unwrap().unwrap();
+    let (a, b) = (read(&d, h), read(&d, second));
+    assert!((a.length_m() + b.length_m() - whole).abs() < 1e-6, "{} + {} for {whole}", a.length_m(), b.length_m());
+    assert_eq!((a.reducer, b.reducer), (p.reducer, None));
+    assert_eq!((a.elbow, b.elbow), (None, p.elbow));
+    assert_eq!((a.trim_end_mm, b.trim_start_mm, b.trim_end_mm), (0.0, 0.0, 200.0));
+}
+
+#[test]
+fn a_grip_drag_that_is_refused_changes_nothing_and_a_step_that_no_longer_fits_does_not_refuse_it() {
+    let mut d = Drawing::new_metric();
+    let h = add_duct(&mut d, (0.0, 0.0), (1000.0, 0.0));
+    let before = d.duct_ends(h).unwrap();
+    assert!(d.stretch_duct_grip(h, 2, Vec2::new(0.0, 1.0e9)).is_err(), "too long");
+    assert_eq!(d.duct_ends(h).unwrap(), before);
+    // A scaled duct can't be drawn again: it stays where it was too.
+    d.modify_entity(h, |e| {
+        if let EntityKind::Insert(i) = &mut e.kind {
+            i.scale.x = 2.0;
+        }
+    })
+    .unwrap();
+    let before = d.duct_ends(h).unwrap();
+    assert!(d.stretch_duct_grip(h, 1, Vec2::new(1000.0, 500.0)).is_err());
+    assert_eq!(d.duct_ends(h).unwrap(), before);
+    // A step that no longer fits goes, and the shortening is accepted.
+    let other = add_duct(&mut d, (0.0, 3000.0), (1000.0, 3000.0));
+    let mut p = read(&d, other);
+    p.steps = vec![DuctStep { at_mm: 800.0, shift_mm: 200.0 }];
+    d.regenerate_duct(other, &p).unwrap();
+    assert!(d.stretch_duct_grip(other, 2, Vec2::new(900.0, 3000.0)).unwrap());
+    assert!(read(&d, other).steps.is_empty());
+}
+
+#[test]
+fn the_pieces_of_a_sloping_duct_are_measured_along_it_and_its_ends_are_level() {
+    let p = DuctParams { length: 4000.0, level_mm: Some(0.0), end_level_mm: Some(3000.0), ..duct(200.0) };
+    let cuts = p.piece_cuts();
+    assert!(cuts.iter().all(|c| c.length_mm <= p.piece_spacing_mm() + 1e-6), "no piece is longer than the stock: {cuts:?}");
+    assert!((cuts.iter().map(|c| c.length_mm).sum::<f64>() - 5000.0).abs() < 1e-6);
+    assert!((p.piece_used_at_exit_mm() - 2000.0).abs() < 1e-6);
+    // 10 m in plan, a metre level at each end: 8 m in plan rise by 6 m, which makes 10 m.
+    let bent = DuctParams { length: 10_000.0, trim_start_mm: 1000.0, trim_end_mm: 1000.0, end_level_mm: Some(6000.0), ..p.clone() };
+    assert!((bent.length_m() - 12.0).abs() < 1e-9, "{}", bent.length_m());
+    // A vertical one has its pieces too.
+    let up = DuctParams { length: 1.0, end_level_mm: Some(4000.0), ..p };
+    assert!(up.is_vertical());
+    assert!((up.piece_cuts().iter().map(|c| c.length_mm).sum::<f64>() - 4000.0).abs() < 2.0, "{:?}", up.piece_cuts());
+}
+
+#[test]
+fn a_very_long_duct_has_no_piece_longer_than_its_stock() {
+    let p = DuctParams { length: 150_000.0, shape: DuctShape::Rectangular, width_mm: 400.0, height_mm: 200.0, piece_mm: Some(300.0), ..duct(400.0) };
+    assert!(p.piece_cuts().iter().all(|c| c.length_mm <= 300.0 + 1e-6));
+}
+
+#[test]
+fn an_accessory_is_placed_along_the_sloping_piece_it_is_on_and_one_at_the_very_end_is_kept() {
+    let mut d = Drawing::new_metric();
+    let h = add_duct(&mut d, (0.0, 0.0), (4000.0, 0.0));
+    let p = DuctParams { level_mm: Some(0.0), end_level_mm: Some(3000.0), piece_mark: "A".into(), ..read(&d, h) };
+    d.regenerate_duct(h, &p).unwrap();
+    for x in [1000.0, 4000.0] {
+        let a = AccessoryParams::on_duct(AccessoryKind::Damper, 200.0, HvacUnits::default());
+        d.add_accessory(&Space::Model, Common::default(), &a, Vec2::new(x, 0.0), 0.0).unwrap();
+    }
+    let pieces = d.duct_pieces();
+    let on: Vec<f64> = pieces.iter().flat_map(|q| q.accessories.iter().map(|a| a.1)).collect();
+    assert_eq!(on.len(), 2, "{on:?}");
+    assert!((on[0] - 1250.0).abs() < 1e-6, "{on:?}");
+}
+
+#[test]
+fn a_cone_goes_when_its_run_is_taken_away_and_an_elbow_turns_over_with_its_run() {
+    let mut d = Drawing::new_metric();
+    let (first, second) = (add_duct(&mut d, (0.0, 0.0), (3000.0, 0.0)), add_duct(&mut d, (3000.0, 0.0), (6000.0, 0.0)));
+    let wide = DuctParams { diameter_mm: 315.0, ..read(&d, second) };
+    d.regenerate_duct(second, &wide).unwrap();
+    d.draw_duct_elbows(&Space::Model).unwrap();
+    assert!(read(&d, second).reducer.is_some());
+    d.stretch_duct_grip(second, 1, Vec2::new(4500.0, 5000.0)).unwrap();
+    d.draw_duct_elbows(&Space::Model).unwrap();
+    assert_eq!((read(&d, first).reducer, read(&d, second).reducer), (None, None));
+
+    let mut d = Drawing::new_metric();
+    let hs = [add_duct(&mut d, (0.0, 0.0), (3000.0, 0.0)), add_duct(&mut d, (3000.0, 0.0), (3000.0, 3000.0))];
+    d.draw_duct_elbows(&Space::Model).unwrap();
+    let angle = |d: &Drawing| hs.iter().find_map(|h| read(d, *h).elbow).unwrap().angle_deg;
+    let before = angle(&d);
+    d.stretch_duct_grip(hs[1], 2, Vec2::new(3000.0, -3000.0)).unwrap();
+    d.draw_duct_elbows(&Space::Model).unwrap();
+    assert!(angle(&d) * before < 0.0, "{before} then {}", angle(&d));
+}
+
+#[test]
+fn a_cone_as_long_as_its_run_still_has_its_two_sides() {
+    let p =
+        DuctParams { length: 1000.0, reducer: Some(DuctReducer { from_mm: 400.0, at_end: false, across_mm: 0.0, from_size: None }), ..duct(200.0) };
+    let sides = |p: &DuctParams| polylines(&p.generate(false).unwrap()).iter().filter(|l| l.iter().any(|q| (q.y.abs() - 200.0).abs() < 1e-6)).count();
+    assert_eq!(sides(&DuctParams { reducer_len_mm: Some(1000.0), ..p.clone() }), sides(&p));
+}
+
+#[test]
+fn the_flow_typed_on_a_unit_goes_to_the_open_end_of_its_duct() {
+    let mut d = Drawing::new_metric();
+    let mut unit = ahu();
+    unit.set_typed_flow(AirDirection::Supply, Some(800.0));
+    d.add_ahu(&Space::Model, Common::default(), &unit, Vec2::ZERO, 0.0).unwrap();
+    let h = add_duct(&mut d, (500.0, 150.0), (4500.0, 150.0));
+    d.regenerate_duct(h, &DuctParams { air: AirDirection::Supply, air_set: true, ..read(&d, h) }).unwrap();
+    let nets = d.duct_networks().unwrap();
+    let net = nets.iter().find(|n| n.ducts.contains(&h)).expect("the duct is sized");
+    assert!(net.network.segments.iter().any(|s| s.imposed_flow_m3h == Some(800.0)));
+}

@@ -91,7 +91,9 @@ fn ducts_for(ducts: &Value, layers: &[String], blocks: &BTreeSet<String>, unit: 
         .cloned()
         .map(|mut b| {
             // Those picked one by one were those of the first drawing.
-            b["only"] = json!([]);
+            if let Some(o) = b.as_object_mut() {
+                o.remove("only");
+            }
             b
         })
         .collect();
@@ -145,7 +147,9 @@ fn convert(path: &str, saved: &Path, p: &Value) -> Result<Value> {
     }
     let made = s.doc()?.model.len().saturating_sub(before);
     s.execute("saveas", &json!({ "path": saved.to_string_lossy(), "overwrite": true }))?;
-    Ok(json!({ "path": path, "saved": saved.to_string_lossy(), "objects": made, "layersUnknown": unknown, "blocksUnknown": blocks_unknown, "problems": problems }))
+    Ok(
+        json!({ "path": path, "saved": saved.to_string_lossy(), "objects": made, "layersUnknown": unknown, "blocksUnknown": blocks_unknown, "problems": problems }),
+    )
 }
 
 fn run(_: &mut Session, p: &Value) -> Result<Value> {
@@ -168,7 +172,9 @@ fn run(_: &mut Session, p: &Value) -> Result<Value> {
     let one = |path: &str| {
         let work = || match beside(path, suffix) {
             // A copy made before may have been worked on since.
-            Some(saved) if !overwrite && saved.exists() => Ok(json!({ "path": path, "saved": saved.to_string_lossy(), "error": "the copy is already there", "exists": true })),
+            Some(saved) if !overwrite && saved.exists() => {
+                Ok(json!({ "path": path, "saved": saved.to_string_lossy(), "error": "the copy is already there", "exists": true }))
+            }
             Some(saved) => convert(path, &saved, p),
             None => Err(EngineError::Other("the file has no usable name".into())),
         };
