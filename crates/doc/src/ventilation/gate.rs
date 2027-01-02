@@ -716,11 +716,14 @@ impl GateSpec {
     }
 
     /// Every piece to buy, for posts `pier` mm wide. Each length is that of the piece in place: neither cuts nor joints are added.
-    pub(super) fn quantities_between(&self, pier: f64, down: [f64; 2]) -> Vec<WorkQuantity> {
+    ///
+    /// `counts` says whether its pier or its cap at its start (0) or at its end (1) is counted with it.
+    pub(super) fn quantities_between(&self, pier: f64, down: [f64; 2], mut counts: impl FnMut(GatePart, usize) -> bool) -> Vec<WorkQuantity> {
         let mut w = self.build_between(0.0, pier);
         for (b, down) in w.boxes.iter_mut().filter(|b| b.part == GatePart::Pier).zip(down) {
             b.low_mm -= down;
         }
+        w.boxes.retain(|b| !matches!(b.part, GatePart::Pier | GatePart::Cap) || counts(b.part, usize::from(b.at.x > 0.0)));
         let mut out = Vec::new();
         let mut add = |item: &str, detail: String, count: Option<usize>, length: Option<f64>, area_m2: Option<f64>| {
             let length_m = length.map(|v| v / 1000.0);
@@ -914,7 +917,7 @@ impl GateParams {
     }
 
     pub fn quantities(&self) -> Vec<WorkQuantity> {
-        self.spec.quantities_between(self.spec.pier_side(), [0.0; 2])
+        self.spec.quantities_between(self.spec.pier_side(), [0.0; 2], |_, _| true)
     }
 
     pub fn label_text(&self) -> String {
@@ -1075,7 +1078,7 @@ mod tests {
     fn every_piece_is_counted() {
         for (name, s) in every() {
             let w = s.build_open(0.0);
-            let q = s.quantities_between(s.pier_side(), [0.0; 2]);
+            let q = s.quantities_between(s.pier_side(), [0.0; 2], |_, _| true);
             let count = |item: &str| q.iter().filter(|l| l.item == item).filter_map(|l| l.count).sum::<usize>();
             for (part, item) in [
                 (GatePart::Slat, "Horizontal slat"),

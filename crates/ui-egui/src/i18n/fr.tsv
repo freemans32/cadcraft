@@ -6274,6 +6274,7 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	The strings of its input give more current than the input takes.	Les chaînes de son entrée donnent plus de courant que l'entrée n'en admet.
 	The strings of its input have different numbers of modules.	Les chaînes de son entrée n'ont pas le même nombre de modules.
 	The strings of its input face different ways.	Les chaînes de son entrée n'ont pas la même orientation.
+	Its modules do not all face the same way.	Ses modules n'ont pas tous la même orientation.
 	The inverter has no power.	L'onduleur n'a pas de puissance.
 	The modules are small for the inverter.	Les modules sont faibles pour l'onduleur.
 	The modules are large for the inverter.	Les modules sont forts pour l'onduleur.
