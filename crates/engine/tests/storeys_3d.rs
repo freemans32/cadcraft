@@ -359,6 +359,8 @@ fn photovoltaic_strings_run_over_their_modules() {
         s.execute("pvedit", &json!({"handle": h, "microModules": n})).unwrap();
         colours(s).len()
     };
+    // Micro-inverters take the place of the strings: counted once those are gone.
+    faces(&mut s, 2);
     let (none, pairs, single) = (faces(&mut s, 0), faces(&mut s, 2), faces(&mut s, 1));
     assert!(pairs > none && single - none == 2 * (pairs - none), "{none} {pairs} {single}");
 }
