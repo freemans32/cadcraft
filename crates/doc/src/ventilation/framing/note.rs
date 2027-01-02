@@ -126,8 +126,16 @@ impl Note<'_> {
         put("Overhang past the gables", round(p.gable_mm / 1000.0, 2), "m");
         put("Top of the walls above the ground", round(p.eaves_mm / 1000.0, 2), "m");
         put("Covering", word(p.cover.label()), "");
-        put("Insulation", round(p.insulation_mm, 0), "mm");
-        put("Plasterboard ceiling", yes(p.ceiling), "");
+        if let Some(kg) = p.drawn_ceiling_kg_m2 {
+            put("Ceiling drawn under it", round(kg, 1), "kg/m²");
+        }
+        // The one drawn counts in their place, but for the insulation beside the room of a loft.
+        if p.drawn_ceiling_kg_m2.is_none() || p.model == super::FrameModel::TrussedLoft {
+            put("Insulation", round(p.insulation_mm, 0), "mm");
+        }
+        if p.drawn_ceiling_kg_m2.is_none() {
+            put("Plasterboard ceiling", yes(p.ceiling), "");
+        }
         put("Solar panels", yes(p.solar), "");
         put("Ducts and units hung", round(p.hung_kg_m2, 0), "kg/m²");
         put("Weight of the slope", round(st.dead, 2), "kN/m²");
@@ -321,6 +329,7 @@ const FRENCH: &[(&str, &str)] = &[
     ("Covering", "Couverture"),
     ("Insulation", "Isolation"),
     ("Plasterboard ceiling", "Plafond en plaques de plâtre"),
+    ("Ceiling drawn under it", "Plafond dessiné dessous"),
     ("Solar panels", "Panneaux solaires"),
     ("Ducts and units hung", "Gaines et appareils suspendus"),
     ("Weight of the slope", "Poids du versant"),

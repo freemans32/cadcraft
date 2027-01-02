@@ -343,7 +343,7 @@ fn run_access_setup(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// A walkway along `path`, made as `last` is when it is drawn by hand.
 fn fresh(s: &Session, kind: WalkKind, path: Vec<Vec2>, last: Option<&WalkParams>) -> Result<WalkParams> {
-    let name = next_name(s, "PA", |e| walk_of(e).is_some())?;
+    let name = next_name(s, "PA", |e| walk_of(e).map(|p| p.name))?;
     let w = WalkParams::new(&name, kind, path, HvacUnits::of(s.doc()?));
     let Some(last) = last else { return Ok(w) };
     let mut w = WalkParams {

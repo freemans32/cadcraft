@@ -141,7 +141,7 @@ fn run_fenceadd(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let name = match str_param(p, "name") {
         Some(n) => n.to_string(),
-        None => next_name(s, "CL", |e| fence_of(e).is_some())?,
+        None => next_name(s, "CL", |e| fence_of(e).map(|p| p.name))?,
     };
     let mut f = FenceParams::new(&name, path, HvacUnits::of(s.doc()?));
     f.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(f.label_height_mm);
@@ -239,7 +239,7 @@ impl FenceAddM {
     fn follow(&mut self, s: &mut Session, path: Vec<Vec2>) -> Result<()> {
         let mut made = std::mem::take(&mut self.made);
         let add = |s: &mut Session, path| {
-            let f = self.params(s, &next_name(s, "CL", |e| fence_of(e).is_some())?, path)?;
+            let f = self.params(s, &next_name(s, "CL", |e| fence_of(e).map(|p| p.name))?, path)?;
             f.validate().map_err(doc_err)?;
             let (space, common) = (s.space(), s.current_common());
             let h = s.doc_mut()?.add_fence(&space, common, f).map_err(doc_err)?;

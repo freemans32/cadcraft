@@ -210,7 +210,7 @@ fn run_railadd(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let name = match str_param(p, "name") {
         Some(n) => n.to_string(),
-        None => next_name(s, "G", |e| rail_of(e).is_some())?,
+        None => next_name(s, "G", |e| rail_of(e).map(|p| p.name))?,
     };
     let mut r = RailParams::new(&name, path, HvacUnits::of(s.doc()?));
     r.elevation_mm = on;
@@ -297,7 +297,7 @@ impl RailAddM {
     fn follow(&mut self, s: &mut Session, path: Vec<Vec2>, on: f64) -> Result<()> {
         let mut made = std::mem::take(&mut self.made);
         let add = |s: &mut Session, path| {
-            let mut r = self.params(s, &next_name(s, "G", |e| rail_of(e).is_some())?, path)?;
+            let mut r = self.params(s, &next_name(s, "G", |e| rail_of(e).map(|p| p.name))?, path)?;
             r.elevation_mm += on;
             let (h, ..) = add_rail(s, r)?;
             s.last_used.design = self.last.clone();

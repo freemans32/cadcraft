@@ -162,7 +162,7 @@ impl FrameParams {
         if n > 0 {
             let bearing = self.section(if self.model.parts(false).contains(&Tie) { Tie } else { Principal });
             let m = self.strength(Principal);
-            let long = st.bearing.down_safe * 1e3 / (bearing.dry().0 * if m.laminated { 1.75 } else { 1.5 } * 2.5 * 0.9 / m.safety);
+            let long = st.bearing.down_safe * 1e3 / (bearing.dry().0 * if m.laminated { 1.75 } else { 1.5 } * m.press_across * 0.9 / m.safety);
             list.push(plain(
                 "Bearing on the wall, downwards",
                 Some(feet),

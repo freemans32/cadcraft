@@ -179,7 +179,7 @@ pub(super) fn new_trim(s: &Session, last: &Option<RoofTrim>) -> Option<RoofTrim>
 }
 
 /// Works out again which sides are under another roof, for the roofs near `touched` and for those that had some: nothing is hung there.
-pub(super) fn fit_neighbours(s: &mut Session, touched: &[Handle]) -> Result<()> {
+pub(crate) fn fit_neighbours(s: &mut Session, touched: &[Handle]) -> Result<()> {
     struct Near {
         h: Handle,
         r: RoofParams,

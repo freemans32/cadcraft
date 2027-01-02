@@ -302,7 +302,7 @@ fn fresh(s: &Session, place: &Place) -> Result<FrameParams> {
     let d = s.doc()?;
     let units = HvacUnits::of(d);
     let k = units.mm_per_unit;
-    let name = next_name(s, "CH", |e| frame_of(e).is_some())?;
+    let name = next_name(s, "CH", |e| frame_of(e).map(|p| p.name))?;
     let mut f = FrameParams::new(&name, place.span * k, place.length * k, units);
     if let Some(last) = &s.last_used.frame {
         f = FrameParams { name, span_mm: f.span_mm, length_mm: f.length_mm, units, trusses_at_mm: Vec::new(), by_hand: Vec::new(), ..last.clone() };
@@ -417,27 +417,32 @@ fn tell_carrier(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Res
     let f = frame(s, h)?;
     let d = s.doc()?;
     // The end of its ridge: over the frame that carries it, square to its own.
-    let tip = |f: &FrameParams| {
+    let tip = |h: Handle, f: &FrameParams| {
         let x = if f.valley == FrameValley::Start { -f.valley_mm() } else { f.length_mm + f.valley_mm() };
         d.world_point(h, Vec2::new(f.units.to_units(x), f.units.to_units(f.span_mm / 2.0)))
     };
     let way = |h: Handle| Some((d.world_point(h, Vec2::new(1.0, 0.0))? - d.world_point(h, Vec2::ZERO)?).normalized());
-    let (old, new) = (before.and_then(FrameParams::as_wing), f.as_wing());
-    let ends: Vec<Vec2> = [new.and_then(|_| tip(&f)), before.filter(|_| old.is_some()).and_then(tip)].into_iter().flatten().collect();
-    let (Some(store), Some(along)) = (d.space(&s.space()), way(h)) else { return Ok(()) };
+    let old = before.and_then(FrameParams::as_wing);
+    let ends: Vec<Vec2> = [Some(&f), before].into_iter().flatten().filter(|f| f.as_wing().is_some()).filter_map(|f| tip(h, f)).collect();
+    let Some(store) = d.space(&s.space()).filter(|_| !ends.is_empty()) else { return Ok(()) };
     let mine = d.entity(h).map(|e| cadcraft_doc::level_of(e));
+    let frames: Vec<(Handle, FrameParams, Vec2)> =
+        store.iter().filter(|e| Some(cadcraft_doc::level_of(e)) == mine).filter_map(|e| Some((e.handle, frame_of(e)?, way(e.handle)?))).collect();
+    let wings: Vec<(Vec2, Vec2, FrameWing)> = frames.iter().filter_map(|(w, f, along)| Some((tip(*w, f)?, *along, f.as_wing()?))).collect();
+    let along = way(h);
     let mut next = Vec::new();
-    for e in store.iter().filter(|e| e.handle != h && Some(cadcraft_doc::level_of(e)) == mine) {
-        let Some(g) = frame_of(e).filter(|g| g.model.takes_valley()) else { continue };
-        let over = |p: &Vec2| d.block_point(e.handle, *p).is_some_and(|q| cadcraft_geom::point_in_polygon(&g.corners(), q));
-        if !ends.iter().any(over) || way(e.handle).is_none_or(|w| w.dot(along).abs() > 0.1) {
+    for (carrier, g, across) in frames.iter().filter(|(c, g, _)| *c != h && g.model.takes_valley()) {
+        let over = |p: &Vec2| d.block_point(*carrier, *p).is_some_and(|q| cadcraft_geom::point_in_polygon(&g.corners(), q));
+        let square = |w: Vec2| w.dot(*across).abs() <= 0.1;
+        if !ends.iter().any(over) || !along.is_some_and(square) {
             continue;
         }
+        // All the wings drawn that end on it, and the one given by hand.
         let kept = g.wing.filter(|w| Some(*w) != old);
-        let runs_here = new.filter(|_| ends.first().is_some_and(over));
-        let wing = [kept, runs_here].into_iter().flatten().max_by(|a, b| a.span_mm.total_cmp(&b.span_mm));
+        let drawn = wings.iter().filter(|(end, along, _)| square(*along) && over(end)).map(|w| w.2);
+        let wing = drawn.chain(kept).max_by(|a, b| a.span_mm.total_cmp(&b.span_mm));
         if wing != g.wing {
-            next.push((e.handle, FrameParams { wing, ..g.clone() }, g));
+            next.push((*carrier, FrameParams { wing, ..g.clone() }, g.clone()));
         }
     }
     for (h, mut g, old) in next {
@@ -538,9 +543,17 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
     let Some(middle) = d.world_point(h, half) else { return Ok(0) };
     let Some(store) = d.space(&s.space()) else { return Ok(0) };
     let mine = d.entity(h).map(|e| cadcraft_doc::level_of(e));
+    // Which way the slope over the first wall goes up.
+    let up = |h: Handle, v: Vec2| Some((d.world_point(h, v)? - d.world_point(h, Vec2::ZERO)?).normalized());
+    let rises = up(h, Vec2::Y);
     let mut next = Vec::new();
     for e in store.iter().filter(|e| Some(cadcraft_doc::level_of(e)) == mine) {
         let Some(mut r) = roof_of(e) else { continue };
+        let same = rises.zip(up(e.handle, Vec2::from_angle(r.angle_deg.to_radians()).perp())).map_or(0.0, |(a, b)| a.dot(b));
+        // A single slope goes up one way only.
+        if (if r.kind == RoofKind::Shed { same } else { same.abs() }) < 0.99 {
+            continue;
+        }
         let over = d.block_point(e.handle, middle).is_some_and(|q| cadcraft_geom::point_in_polygon(&r.outline, q));
         let lay = before.is_none_or(|b| (r.elevation_mm - laid_mm(b, &r)).abs() < 1.0 && (r.pitch_deg - b.pitch_deg).abs() < 1e-6);
         // A roof of two slopes does not lie on a frame of one.
@@ -671,15 +684,24 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     for h in &hs {
         let old = frame(s, *h)?;
         let mut f = old.clone();
-        let st = change(CMD, p, &mut f)?;
-        next.push((*h, old, f, st));
+        change(CMD, p, &mut f)?;
+        next.push((*h, old, f));
     }
-    for (h, old, f, _) in &next {
+    for (h, old, f) in &next {
         s.doc_mut()?.regenerate_frame(*h, f).map_err(doc_err)?;
         lay_roofs(s, *h, Some(old))?;
+    }
+    // Once all are drawn: one of them may carry another.
+    for (h, old, _) in &next {
         tell_carrier(s, *h, Some(old))?;
     }
-    let study = next.first().map(|(_, _, f, st)| study_json(f, st));
+    let study = match next.first() {
+        Some((h, ..)) => {
+            let f = frame(s, *h)?;
+            Some(study_json(&f, &f.study().map_err(doc_err)?))
+        }
+        None => None,
+    };
     s.last_used.frame = next.first().map(|n| n.2.clone());
     Ok(json!({ "changed": next.len(), "study": study }))
 }

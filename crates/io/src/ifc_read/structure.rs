@@ -66,7 +66,7 @@ impl Reader<'_> {
         let sides = if kind == StructKind::Column { (at.along * mm, at.across * mm) } else { (at.across * mm, tall) };
         let level = piece.upright || piece.rise.is_some_and(|r| r.abs() < LEVEL_SLOPE);
         let data = StructParams::from_xdata(&self.links.own_data(self.step(), id)).filter(|p| p.kind == kind);
-        let (section, turned) = self.section_of(id, sides, piece, data.as_ref(), kind == StructKind::Beam && !level)?;
+        let (section, turned) = self.section_of(id, sides, piece, data.as_ref(), (kind, level))?;
         let units = HvacUnits::of(&self.d);
         let base = data.unwrap_or_else(|| match kind {
             StructKind::Column => StructParams::column_of(&tag, section.clone(), units),
@@ -95,8 +95,15 @@ impl Reader<'_> {
     }
 
     /// The section `id` has, checked against the sides it shows, and whether they are the other way round (a column drawn on its side).
-    fn section_of(&self, id: u64, (b, h): (f64, f64), piece: &Piece, data: Option<&StructParams>, slopes: bool) -> Option<(String, bool)> {
-        if slopes {
+    fn section_of(
+        &self,
+        id: u64,
+        (b, h): (f64, f64),
+        piece: &Piece,
+        data: Option<&StructParams>,
+        (made, level): (StructKind, bool),
+    ) -> Option<(String, bool)> {
+        if made == StructKind::Beam && !level {
             return None;
         }
         let step = self.step();
@@ -109,11 +116,10 @@ impl Reader<'_> {
             let known = StructParams::column_of("C", short(name, 60), HvacUnits::of(&self.d));
             let Some(s) = known.profile() else { continue };
             let near = |x: f64, y: f64| (x - y).abs() <= SIDE_MM;
-            let column = piece.upright;
             if near(s.b_mm, b) && near(s.h_mm, h) {
                 return Some((known.designation(), false));
             }
-            if column && near(s.b_mm, h) && near(s.h_mm, b) {
+            if made == StructKind::Column && near(s.b_mm, h) && near(s.h_mm, b) {
                 return Some((known.designation(), true));
             }
         }

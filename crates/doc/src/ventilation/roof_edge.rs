@@ -13,6 +13,8 @@ use super::{HvacPiece, RoofParams, WorkQuantity, invalid};
 use crate::Result;
 
 pub const GUTTER_LAYER: &str = "A-ROOF-GUTR";
+/// Two edges this close in height are level, mm.
+const LEVEL_MM: f64 = 10.0;
 /// The girth of a gutter (the width of sheet it is bent from, mm) and the area of roof it takes for each downpipe, m² in plan.
 const GIRTHS: [(f64, f64); 3] = [(250.0, 35.0), (330.0, 95.0), (400.0, 180.0)];
 /// The inner diameter of a downpipe, mm, and the area of roof it takes, m² in plan.
@@ -559,6 +561,28 @@ impl RoofParams {
         terms.iter().enumerate().map(|(k, (g, c))| (g.dot(q) + c, k)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((self.elevation_mm, 0))
     }
 
+    /// Where the line from `a` to `b` (mm) goes from one slope to another, 0 to 1 along it and beyond.
+    fn slope_steps(&self, terms: &[(Vec2, f64)], a: Vec2, b: Vec2) -> Vec<f64> {
+        let (a, b) = (a / self.units.mm_per_unit, b / self.units.mm_per_unit);
+        let mut steps = Vec::new();
+        for (i, (g, c)) in terms.iter().enumerate() {
+            for (h, d) in terms.iter().skip(i + 1) {
+                let over = |p: Vec2| (*g - *h).dot(p) + c - d;
+                let (x, y) = (over(a), over(b));
+                if (x - y).abs() > 1e-9 {
+                    steps.push(x / (x - y));
+                }
+            }
+        }
+        steps
+    }
+
+    /// The boards of `side`, when it has one.
+    fn boards_of<'a>(&self, trim: &'a RoofTrim, side: &Side) -> Option<&'a FasciaBoards> {
+        let wanted = trim.side(side.edge).and_then(|o| o.board).unwrap_or(side.kind != RoofEdge::Other);
+        trim.boards.as_ref().filter(|_| wanted)
+    }
+
     fn roof_sides(&self) -> Vec<Side> {
         let (mm, n) = (self.units.mm_per_unit, self.outline.len());
         let (eaves, terms) = (self.eaves_outline(), self.height_terms());
@@ -625,13 +649,19 @@ impl RoofParams {
                 }
             }
             let height = |t: f64| self.surface(&terms, s.a.lerp(s.b, t)).0;
-            for (g, c) in &theirs {
-                let over = |t: f64| g.dot(a.lerp(b, t) / other.units.mm_per_unit) + c - height(t);
-                let (x, y) = (over(0.0), over(1.0));
-                if (x - y).abs() > 1e-9 {
-                    steps.push(x / (x - y));
+            // Its height goes straight only as far as it stays on one of its slopes.
+            let mut flats: Vec<f64> = self.slope_steps(&terms, s.a, s.b).into_iter().chain([0.0, 1.0]).filter(|t| (0.0..=1.0).contains(t)).collect();
+            flats.sort_by(f64::total_cmp);
+            for w in flats.windows(2).filter(|w| w[1] - w[0] > 1e-9) {
+                for (g, c) in &theirs {
+                    let over = |t: f64| g.dot(a.lerp(b, t) / other.units.mm_per_unit) + c - height(t);
+                    let (x, y) = (over(w[0]), over(w[1]));
+                    if (x - y).abs() > 1e-9 {
+                        steps.push(w[0] + (w[1] - w[0]) * x / (x - y));
+                    }
                 }
             }
+            steps.extend(flats);
             steps.retain(|t| (0.0..=1.0).contains(t));
             steps.sort_by(f64::total_cmp);
             for w in steps.windows(2) {
@@ -658,7 +688,7 @@ impl RoofParams {
             .filter(|s| low(s.edge) && (low((s.edge + 1) % n) || low((s.edge + n - 1) % n)))
             .filter_map(|s| {
                 let slope = self.pitch_of(s.edge)?.to_radians().tan();
-                ((self.overhang_of(s.edge) * slope - usual).abs() > 10.0).then(|| (s.edge, usual / slope))
+                ((self.overhang_of(s.edge) * slope - usual).abs() > LEVEL_MM).then(|| (s.edge, usual / slope))
             })
             .collect()
     }
@@ -668,34 +698,26 @@ impl RoofParams {
         let mut w = RoofWorks::default();
         let Some(trim) = &self.trim else { return w };
         let (sides, terms) = (self.roof_sides(), self.height_terms());
-        let has = |s: &Side, given: Option<bool>| given.unwrap_or(s.kind != RoofEdge::Other);
-        let drop = trim.boards.as_ref().map_or(SOFFIT_DROP_MM, |b| b.height_mm - SOFFIT_LAP_MM);
         for s in &sides {
+            let boards = self.boards_of(trim, s);
+            let drop = boards.map_or(SOFFIT_DROP_MM, |b| b.height_mm - SOFFIT_LAP_MM);
             let own = trim.side(s.edge);
             for (from, to) in self.free(trim, s) {
                 // The side in pieces that each lie on one slope.
                 let mut steps = vec![from, to];
-                let at = |t: f64| s.a.lerp(s.b, t) / self.units.mm_per_unit;
-                for (i, (g, c)) in terms.iter().enumerate() {
-                    for (h, d) in terms.iter().skip(i + 1) {
-                        let over = |t: f64| (*g - *h).dot(at(t)) + c - d;
-                        let (x, y) = (over(0.0), over(1.0));
-                        if (x - y).abs() > 1e-9 {
-                            steps.push(x / (x - y));
-                        }
-                    }
-                }
+                steps.extend(self.slope_steps(&terms, s.a, s.b));
                 steps.retain(|t| (from..=to).contains(t));
                 steps.sort_by(f64::total_cmp);
                 for p in steps.windows(2).filter(|p| (p[1] - p[0]) * s.len() > 1.0) {
                     let (a, b) = (s.a.lerp(s.b, p[0]), s.a.lerp(s.b, p[1]));
                     let (za, zb) = (self.surface(&terms, a).0, self.surface(&terms, b).0);
-                    if let Some(board) = trim.boards.as_ref().filter(|_| has(s, own.and_then(|o| o.board))) {
+                    if let Some(board) = boards {
                         let h = board.height_mm;
                         let outline = [a.to3(za), b.to3(zb), b.to3(zb - h), a.to3(za - h)];
                         w.boards.push(EdgeBoard { edge: s.edge, kind: s.kind, outline, out: s.out, thick_mm: BOARD_MM });
                     }
-                    let wanted = |f: &&RoofSoffit| own.and_then(|o| o.soffit).unwrap_or(has(s, None) && (s.kind != RoofEdge::Verge || f.verges));
+                    let wanted =
+                        |f: &&RoofSoffit| own.and_then(|o| o.soffit).unwrap_or(s.kind != RoofEdge::Other && (s.kind != RoofEdge::Verge || f.verges));
                     if let Some(f) = trim.soffit.as_ref().filter(wanted).filter(|_| self.overhang_of(s.edge) > 1.0) {
                         // At a corner it goes to the corner of the wall, elsewhere straight back.
                         let back = |t: f64, p: Vec2| match t {
@@ -726,10 +748,17 @@ impl RoofParams {
         for s in sides.iter().filter(|s| trim.side(s.edge).and_then(|o| o.gutter).unwrap_or(s.kind == RoofEdge::Low)) {
             runs.extend(self.free(trim, s).into_iter().map(|(from, to)| (s, from, to)));
         }
-        // The stretch that goes on round the corner at the right end of `k`.
+        // How high a side is at one of its ends: a low edge is level, at the height of its own slope.
+        let high = |s: &Side, end: Vec2| match terms.get(s.plane).filter(|_| s.kind == RoofEdge::Low) {
+            Some((up, c)) => up.dot(end / self.units.mm_per_unit) + c,
+            None => self.surface(&terms, end).0,
+        };
+        // The stretch that goes on round the corner at the right end of `k`, at the same height.
         let after = |k: usize| {
             let (s, _, to) = *runs.get(k)?;
-            runs.iter().position(|(o, from, _)| o.edge != s.edge && to > 1.0 - 1e-9 && *from < 1e-9 && o.a.dist(s.b) < 1.0)
+            runs.iter().position(|(o, from, _)| {
+                o.edge != s.edge && to > 1.0 - 1e-9 && *from < 1e-9 && o.a.dist(s.b) < 1.0 && (high(o, o.a) - high(s, s.b)).abs() <= LEVEL_MM
+            })
         };
         let nexts: Vec<Option<usize>> = (0..runs.len()).map(after).collect();
         // The stretches the water goes through together have one number.
@@ -792,17 +821,14 @@ impl RoofParams {
             let each = m2 / count.max(1) as f64;
             let girth = g.girth_mm.unwrap_or_else(|| least(&GIRTHS, each, 0.0));
             let size = g.pipe_mm.unwrap_or_else(|| least(&PIPES, each, USUAL_PIPE_MM));
-            let board = if trim.boards.is_some() { BOARD_MM } else { 0.0 };
+            let boards = self.boards_of(trim, s);
+            let board = if boards.is_some() { BOARD_MM } else { 0.0 };
             let place = |t: f64| {
                 let p = s.a.lerp(s.b, t);
                 let on = if g.shape == GutterShape::OnSlope { p + s.out * gutter_width(g.shape, girth) } else { p + s.out * board };
                 let q = if g.shape == GutterShape::OnSlope { on } else { p };
-                // Along a low edge it is level, at the height of its own slope: a steeper one next to it goes lower at the corner.
-                let z = match terms.get(s.plane).filter(|_| s.kind == RoofEdge::Low) {
-                    Some((up, c)) => up.dot(q / self.units.mm_per_unit) + c,
-                    None => self.surface(&terms, q).0,
-                };
-                on.to3(z)
+                // A steeper slope next to it goes lower at the corner.
+                on.to3(high(s, q))
             };
             w.gutters.push(GutterRun {
                 edge: s.edge,
@@ -821,7 +847,7 @@ impl RoofParams {
                 // Down along the wall.
                 let edge = s.a.lerp(s.b, x / s.len());
                 let foot = edge - s.out * (self.overhang_of(s.edge) - size / 2.0 - PIPE_GAP_MM);
-                let low = (from.z - 100.0).min(edge.to3(top.z).z - trim.boards.as_ref().map_or(0.0, |b| b.height_mm) - 50.0);
+                let low = (from.z - 100.0).min(edge.to3(top.z).z - boards.map_or(0.0, |b| b.height_mm) - 50.0);
                 let bend = (from.xy() - foot).len();
                 let knee = low - 0.45 * bend;
                 let mut points = vec![from, from.xy().to3(low), foot.to3(knee), foot.to3(g.foot_mm)];

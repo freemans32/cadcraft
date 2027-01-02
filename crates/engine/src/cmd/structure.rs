@@ -221,14 +221,12 @@ fn snap_tolerance(s: &Session, mm: Option<f64>) -> Result<f64> {
 }
 
 fn snapped(s: &Session, p: Vec2, tol: f64) -> Result<Vec2> {
-    Ok(s.doc()?.structure_point_near(&s.space(), p, tol).unwrap_or(p))
+    Ok(s.doc()?.structure_point_near(&s.space(), p, tol, &s.current_common().xdata).unwrap_or(p))
 }
 
 /// The tag a new object of `kind` gets: the next free number after the ones drawn.
 fn next_tag(s: &Session, kind: StructKind) -> Result<String> {
-    let d = s.doc()?;
-    let n = d.model.iter().filter_map(|e| struct_of(e)).filter(|o| o.kind == kind).count() + 1;
-    Ok(format!("{}{n}", kind.tag_prefix()))
+    super::design::next_name(s, kind.tag_prefix(), |e| struct_of(e).filter(|o| o.kind == kind).map(|o| o.name))
 }
 
 fn section_of(text: &str) -> Result<String> {

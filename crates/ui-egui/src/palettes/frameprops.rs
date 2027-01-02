@@ -264,7 +264,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
 
 /// Where the trusses are, one by one, when they are not evenly spaced.
 fn places_row(ui: &mut egui::Ui, ids: &[String], f: &FrameParams, action: &mut Action) {
-    let now = f.trusses_at_mm.iter().map(|v| format!("{v:.0}")).collect::<Vec<_>>().join(" ");
+    let now = f.trusses_at_mm.iter().map(|v| ((v * 100.0).round() / 100.0).to_string()).collect::<Vec<_>>().join(" ");
     prop_row(ui, "Trusses placed at (mm)", |ui| {
         let Some(t) = edit_field(ui, ui.scope_id().with(("frame_places", ids)), now.clone()).filter(|t| t.trim() != now) else { return };
         let list: Option<Vec<f64>> = t.split([' ', ';']).filter(|v| !v.is_empty()).map(|v| v.replace(',', ".").parse().ok()).collect();

@@ -177,7 +177,7 @@ fn run_curtainadd(s: &mut Session, p: &Value) -> Result<Value> {
     let path = super::distinct_points(&pts.ok_or_else(|| bad(CMD, "`points` must be [x, y] points"))?);
     let name = match str_param(p, "name") {
         Some(n) => n.to_string(),
-        None => next_name(s, "MR", |e| curtain_of(e).is_some())?,
+        None => next_name(s, "MR", |e| curtain_of(e).map(|p| p.name))?,
     };
     let mut c = CurtainParams::new(&name, path, HvacUnits::of(s.doc()?));
     c.height_mm = s.last_used.design.curtain.height_mm;
@@ -240,7 +240,7 @@ impl CurtainAddM {
         let mut grown = std::mem::take(&mut self.made);
         let path = if pts.len() > 1 { justified(s, pts, self.last.curtain_justification, self.last.curtain.depth_mm) } else { Ok(pts.to_vec()) };
         let add = |s: &mut Session, _| {
-            let c = made(s, &self.last, &next_name(s, "MR", |e| curtain_of(e).is_some())?, pts)?;
+            let c = made(s, &self.last, &next_name(s, "MR", |e| curtain_of(e).map(|p| p.name))?, pts)?;
             let (h, ..) = add_curtain(s, c)?;
             s.last_used.design = self.last.clone();
             Ok(h)
