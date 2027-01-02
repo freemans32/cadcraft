@@ -156,3 +156,20 @@ fn the_top_of_a_sloping_run_is_read_where_it_is_crossed() {
     let top = |x: f64| d.crossed_run(h, Vec2::new(x, 0.0)).unwrap().top_mm.unwrap();
     assert!((top(6000.0) - top(0.0) - 1000.0).abs() < 1.0, "{} {}", top(0.0), top(6000.0));
 }
+
+#[test]
+fn a_hair_of_pipe_in_a_straight_run_is_no_cross() {
+    let mut s = metric();
+    pipes(&mut s, json!({ "points": [[0, 0], [5000, 0], [5005, 0], [9000, 0]], "service": "chilledWater", "dn": 50 }));
+    assert!(s.doc().unwrap().pipe_fittings().is_empty(), "{:?}", s.doc().unwrap().pipe_fittings());
+}
+
+#[test]
+fn a_flow_no_pipe_takes_is_told() {
+    let warned = |load: f64| {
+        let mut s = metric();
+        pipes(&mut s, json!({ "points": [[0, 0], [5000, 0]], "service": "chilledWater", "load": load, "source": true }));
+        s.execute("pipesize", &json!({})).unwrap().to_string().contains("no larger tube")
+    };
+    assert!(!warned(50.0) && warned(200_000.0));
+}

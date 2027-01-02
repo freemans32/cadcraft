@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{handle | handles, tag?, pitch? (mm between the tubes), edge? (mm from the walls), shape?: spiral|serpentine, tube? (outer diameter, mm), wall? (mm), covering? (m²·K/W), \
              depth? (mm under the finished floor), power? (W the loop must bring), drop? (K its water loses)} → {edited}: the tube is laid again",
         ),
-        CommandSpec::new("floorloops", "Heated Floor Settings", run_settings).menu(&["Draw", "HVAC", "Heated Floor Settings"]).params(
+        CommandSpec::new("floorloops", "Heated Floor Settings", run_settings).report_only().menu(&["Draw", "HVAC", "Heated Floor Settings"]).params(
             "→ {loops: [{handle, tag, manifold, room, pitchMm, tubeMm, wallMm, lengthM, powerW, flowLMin, velocityMs, lossKpa, toSetKpa (what its valve takes off, to lose as much as the \
              worst loop of its manifold)}]}: the drawing is not changed",
         ),

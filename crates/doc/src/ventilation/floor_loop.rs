@@ -333,7 +333,10 @@ impl crate::Drawing {
             .iter()
             .filter_map(|e| {
                 let p = floor_loop_of(e)?;
-                let tube = p.tube().ok()?;
+                let EntityKind::Insert(i) = &e.kind else { return None };
+                let mut tube = p.tube().ok()?;
+                // As long as it is drawn.
+                tube.length_m *= (i.scale.x.abs() + i.scale.y.abs()) / 2.0;
                 let w = p.water(&tube).unwrap_or_default();
                 Some(LoopSetting {
                     handle: e.handle.hex(),

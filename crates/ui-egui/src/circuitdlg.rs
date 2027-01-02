@@ -8,35 +8,54 @@ use crate::theme::Tokens;
 
 /// The settings: the key PIPECIRCUIT takes, the label, and why it matters.
 const SETTINGS: [(&str, &str, &str); 5] = [
-    ("staticHeight", "Height above the vessel (m)", "From the vessel to the highest point of the circuit: the expansion vessel cannot be worked out without it."),
+    (
+        "staticHeight",
+        "Height above the vessel (m)",
+        "From the vessel to the highest point of the circuit: the expansion vessel cannot be worked out without it.",
+    ),
     ("safetyValve", "Safety valve (bar)", "What the safety valve opens at; 3 bar when nothing is typed."),
     ("coldest", "Coldest water (°C)", "The water the circuit is filled with; 10 °C when nothing is typed."),
-    ("hottest", "Hottest water (°C)", "The hottest the water gets; when nothing is typed, 80 °C, and 40 °C for chilled water, which warms up when it is stopped."),
-    ("otherWater", "Water of the devices (l)", "What the generator, the units and the tanks hold, from their data sheets: only the water of the pipes is counted by itself."),
+    (
+        "hottest",
+        "Hottest water (°C)",
+        "The hottest the water gets; when nothing is typed, 80 °C, and 40 °C for chilled water, which warms up when it is stopped.",
+    ),
+    (
+        "otherWater",
+        "Water of the devices (l)",
+        "What the generator, the units and the tanks hold, from their data sheets: only the water of the pipes is counted by itself.",
+    ),
 ];
 
 #[derive(Clone, Debug, Default)]
 pub struct State {
     typed: [String; SETTINGS.len()],
-    answer: Option<Value>,
+    /// What was counted, and the drawing it was counted in.
+    answer: Option<(u64, Value)>,
+}
+
+fn drawing(app: &CadApp) -> u64 {
+    app.session.state().map_or(0, |s| s.uid)
 }
 
 pub fn refresh(app: &mut CadApp) {
+    app.circuits.answer = None;
     let mut params = json!({});
     for ((key, label, _), text) in SETTINGS.iter().zip(&app.circuits.typed) {
         let text = text.trim().replace(',', ".");
         if text.is_empty() {
             continue;
         }
-        let Ok(n) = text.parse::<f64>() else {
-            (app.quantities.message, app.quantities.error) = (Some(crate::tf!("{what}: type a number", what = crate::i18n::t(label)).to_string()), true);
+        let Some(n) = text.parse::<f64>().ok().filter(|n| n.is_finite()) else {
+            (app.quantities.message, app.quantities.error) =
+                (Some(crate::tf!("{what}: type a number", what = crate::i18n::t(label)).to_string()), true);
             return;
         };
         params[*key] = json!(n);
     }
     match app.run("pipecircuit", params) {
         Ok(v) => {
-            app.circuits.answer = Some(v);
+            app.circuits.answer = Some((drawing(app), v));
             app.quantities.message = None;
         }
         Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
@@ -63,12 +82,18 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     if again {
         refresh(app);
     }
-    let Some(answer) = app.circuits.answer.clone() else { return };
+    let here = drawing(app);
+    if app.circuits.answer.as_ref().is_some_and(|a| a.0 != here) {
+        refresh(app);
+    }
+    let Some((_, answer)) = app.circuits.answer.clone() else { return };
     let mut go = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let circuits = answer["circuits"].as_array().map(Vec::as_slice).unwrap_or_default();
         if circuits.is_empty() {
-            ui.label(crate::tl!("No water circuit was read: draw the pipes, and tick \"Starts at the source\" on the one that leaves the generator."));
+            ui.label(crate::tl!(
+                "No water circuit was read: draw the pipes, and tick \"Starts at the source\" on the one that leaves the generator."
+            ));
         }
         for (i, c) in circuits.iter().enumerate() {
             circuit(ui, i, c, &answer["supposed"], &mut go);
@@ -100,7 +125,12 @@ fn circuit(ui: &mut egui::Ui, i: usize, c: &Value, supposed: &Value, go: &mut Op
                 *go = Some(vec![c["worst"].clone()]);
             }
         });
-        let parts = crate::tf!("Supply {s} kPa, return {r} kPa, generator and device {d} kPa", s = num(c, "supplyKpa"), r = num(c, "returnKpa"), d = num(c, "devicesKpa"));
+        let parts = crate::tf!(
+            "Supply {s} kPa, return {r} kPa, generator and device {d} kPa",
+            s = num(c, "supplyKpa"),
+            r = num(c, "returnKpa"),
+            d = num(c, "devicesKpa")
+        );
         ui.label(parts);
         missing(ui, c, go);
         pumps(ui, c, go);
@@ -119,7 +149,10 @@ fn missing(ui: &mut egui::Ui, c: &Value, go: &mut Option<Vec<Value>>) {
         ui.label(RichText::new(crate::tl!("The return is not drawn: it is counted like the supply.")).color(warn));
     }
     if c["noSourceLoss"] == true {
-        ui.label(RichText::new(crate::tl!("The loss of the generator is not given (properties of the pipe that starts at the source): counted 0.")).color(warn));
+        ui.label(
+            RichText::new(crate::tl!("The loss of the generator is not given (properties of the pipe that starts at the source): counted 0."))
+                .color(warn),
+        );
     }
     let mut list = |key: &str, text: &dyn Fn(usize) -> String| {
         let Some(handles) = c[key].as_array().filter(|h| !h.is_empty()) else { return };
@@ -130,7 +163,9 @@ fn missing(ui: &mut egui::Ui, c: &Value, go: &mut Option<Vec<Value>>) {
             }
         });
     };
-    list("noDeviceLoss", &|n| crate::tf!("Devices whose loss is not given (properties of the pipe that ends there): {n}, counted 0", n = n).to_string());
+    list("noDeviceLoss", &|n| {
+        crate::tf!("Devices whose loss is not given (properties of the pipe that ends there): {n}, counted 0", n = n).to_string()
+    });
     if c["returnSupposed"] != true {
         list("unmatched", &|n| crate::tf!("Devices whose return was not found: {n}, the longest return is counted", n = n).to_string());
     }
@@ -150,7 +185,8 @@ fn pumps(ui: &mut egui::Ui, c: &Value, go: &mut Option<Vec<Value>>) {
     if list.is_empty() {
         ui.label(crate::tf!("No circulator drawn: it takes {flow} m³/h under {kpa} kPa", flow = num(c, "flowM3h"), kpa = num(c, "lossKpa")));
     }
-    let unknown = if list.len() > 1 { crate::tl!("Several circulators: to check by hand") } else { crate::tl!("Its flow and its head are not both given") };
+    let unknown =
+        if list.len() > 1 { crate::tl!("Several circulators: to check by hand") } else { crate::tl!("Its flow and its head are not both given") };
     for p in list {
         ui.horizontal(|ui| {
             ui.label(crate::tf!(
@@ -179,7 +215,9 @@ fn vessel(ui: &mut egui::Ui, c: &Value, supposed: &Value, go: &mut Option<Vec<Va
     });
     let v = &c["vessel"];
     if let Some(e) = v["error"].as_str() {
-        let text = crate::tl!("No expansion vessel does: the safety valve opens too soon for this height of water, or the hottest water is not hotter than the coldest.");
+        let text = crate::tl!(
+            "No expansion vessel does: the safety valve opens too soon for this height of water, or the hottest water is not hotter than the coldest."
+        );
         ui.label(RichText::new(text).color(Tokens::get().warn)).on_hover_text(e);
     } else if v.is_null() {
         ui.label(RichText::new(crate::tl!("Expansion vessel: type the height above it.")).color(Tokens::get().warn));

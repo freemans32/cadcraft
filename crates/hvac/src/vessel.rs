@@ -7,8 +7,11 @@
 
 use crate::{Glycol, GlycolKind, HvacError, Result, checked};
 
-/// The pressure of a metre of cold water, bar.
+/// The pressure of a metre of a fluid of 1000 kg/m³, bar.
 const BAR_PER_M: f64 = 0.0981;
+
+/// The least a cold circuit is filled to, bar.
+const LEAST_FILL_BAR: f64 = 1.0;
 
 /// What the vessel is worked out from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,20 +58,31 @@ pub fn expansion_vessel(ask: &VesselAsk) -> Result<Vessel> {
     let water = checked("water of the circuit (l)", ask.water_l, 0.0, 1e7)?;
     let height = checked("height above the vessel (m)", ask.height_m, 0.0, 500.0)?;
     let valve = checked("safety valve (bar)", ask.valve_bar, 0.5, 100.0)?;
-    vessel_for(water_expansion(ask.glycol, ask.coldest_c, ask.hottest_c)?, water, height * BAR_PER_M, valve)
+    let expansion = water_expansion(ask.glycol, ask.coldest_c, ask.hottest_c)?;
+    // A mixture is heavier than water.
+    let density = ask.glycol.unwrap_or(Glycol { kind: GlycolKind::Propylene, percent: 0.0 }).checked()?.density(ask.coldest_c);
+    vessel_for(expansion, water, height * BAR_PER_M * density / 1000.0, valve)
 }
 
 fn vessel_for(expansion: f64, water_l: f64, static_bar: f64, valve_bar: f64) -> Result<Vessel> {
-    let gas_bar = static_bar + 0.3;
+    let mut gas_bar = static_bar + 0.3;
     let last_bar = valve_bar - (valve_bar * 0.1).max(0.5);
-    let fill_bar = (gas_bar + 0.2).max(1.0);
-    if last_bar <= fill_bar {
+    let least = (gas_bar + 0.2).max(LEAST_FILL_BAR);
+    if last_bar <= least {
         return Err(HvacError::BadValue(format!(
-            "a safety valve of {valve_bar:.1} bar is too low for this height of water: the circuit is filled at {fill_bar:.1} bar"
+            "a safety valve of {valve_bar:.1} bar is too low for this height of water: the circuit is filled at {least:.1} bar"
         )));
     }
     let (swells_l, reserve_l) = (expansion * water_l, (0.005 * water_l).max(3.0));
-    let volume_l = (swells_l + reserve_l) / (1.0 - (gas_bar + 1.0) / (last_bar + 1.0));
+    let mut volume_l = (swells_l + reserve_l) / (1.0 - (gas_bar + 1.0) / (last_bar + 1.0));
+    // Filled cold, the vessel holds its reserve and no more: what is over it would take the room of the water that swells.
+    let mut fill_bar = (gas_bar + 1.0) / (1.0 - reserve_l / volume_l) - 1.0;
+    if fill_bar < LEAST_FILL_BAR {
+        // A low building: filled to the least, the gas follows.
+        fill_bar = LEAST_FILL_BAR;
+        volume_l = swells_l / (1.0 - (fill_bar + 1.0) / (last_bar + 1.0)) + reserve_l;
+        gas_bar = (fill_bar + 1.0) * (1.0 - reserve_l / volume_l) - 1.0;
+    }
     Ok(Vessel { expansion, swells_l, reserve_l, volume_l, gas_bar, fill_bar, last_bar })
 }
 
@@ -84,6 +98,20 @@ mod tests {
         assert!((v.volume_l - 276.45).abs() < 0.01 && (v.gas_bar - 2.6).abs() < 1e-9, "{v:?}");
         for (t, percent) in [(40.0, 0.8), (60.0, 1.7), (80.0, 2.9), (90.0, 3.6)] {
             assert!((water_expansion(None, 10.0, t).unwrap() * 100.0 - percent).abs() < 0.1, "{t}");
+        }
+    }
+
+    #[test]
+    fn filled_cold_the_vessel_keeps_the_room_the_water_swells_into() {
+        for height_m in [0.0, 5.0, 12.0, 18.0] {
+            let ask = VesselAsk { water_l: 800.0, glycol: None, coldest_c: 10.0, hottest_c: 80.0, height_m, valve_bar: 3.0 };
+            let v = expansion_vessel(&ask).unwrap();
+            // The gas at each pressure, in litres: what it gives up between the two is what swells.
+            let gas = |bar: f64| v.volume_l * (v.gas_bar + 1.0) / (bar + 1.0);
+            assert!((gas(v.fill_bar) - gas(v.last_bar) - v.swells_l).abs() < 1e-6, "{height_m}: {v:?}");
+            assert!((v.volume_l - gas(v.fill_bar) - v.reserve_l).abs() < 1e-6 && v.gas_bar < v.fill_bar, "{height_m}: {v:?}");
+            let glycol = Some(Glycol { kind: GlycolKind::Propylene, percent: 40.0 });
+            assert!(height_m < 12.0 || expansion_vessel(&VesselAsk { glycol, ..ask }).unwrap().gas_bar > v.gas_bar, "heavier");
         }
     }
 

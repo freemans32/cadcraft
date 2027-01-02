@@ -56,7 +56,12 @@ pub fn in_english(t: &str) -> String {
 
 /// The headings of a text file, `;` between them, said by `say`.
 pub(super) fn said_heads(line: &str, say: Words) -> String {
-    line.split(';').map(say).collect::<Vec<_>>().join(";")
+    line.split(';').map(|t| csv_cell(&say(t))).collect::<Vec<_>>().join(";")
+}
+
+/// A cell of a `;`-separated file.
+pub(super) fn csv_cell(t: &str) -> String {
+    if t.contains([';', '"', '\n']) { format!("\"{}\"", t.replace('"', "\"\"")) } else { t.to_string() }
 }
 
 /// A workbook being built.

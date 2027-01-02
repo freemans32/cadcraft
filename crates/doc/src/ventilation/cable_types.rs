@@ -58,6 +58,12 @@ impl CableSpec {
 /// the text is not a cable.
 pub fn parse_cable_spec(text: &str) -> Option<CableSpec> {
     let lower = text.trim().to_lowercase().replace(',', ".");
+    // The shield said first ("shielded 3G1.5").
+    if let Some((first, rest)) = lower.split_once(char::is_whitespace)
+        && ["blindé", "blindée", "blinde", "blindee", "écran", "ecran", "shielded", "shield", "screened", "screen"].contains(&first)
+    {
+        return parse_cable_spec(rest).map(|s| CableSpec { shielded: true, ..s });
+    }
     // The shield, as a word anywhere in the text.
     let shield_words = ["blind", "ecran", "écran", "shield", "screen", "ftp", "stp", "s/ftp", "u/ftp"];
     let shielded = shield_words.iter().any(|w| lower.contains(w));
@@ -209,6 +215,13 @@ impl crate::Drawing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shield_may_be_said_first_but_a_data_cable_is_not_a_section() {
+        let spec = parse_cable_spec("shielded 3G1.5").unwrap();
+        assert_eq!((spec.cores, spec.shielded, spec.section_mm2), (Some(3), true, 1.5));
+        assert!(parse_cable_spec("FTP 6").is_none() && parse_cable_spec("shielded pair").is_none());
+    }
 
     #[test]
     fn cables_are_read_as_they_are_typed() {

@@ -6,9 +6,7 @@ use cadcraft_hvac::{self as calc, RoomLighting};
 use serde::{Deserialize, Serialize};
 
 use super::usable_price;
-use super::{
-    CircuitOptions, CircuitReport, CostLine, Costing, DeviceKind, SheetCell, TakeoffSettings, Workbook, ahu_of, cable_of, device_of, equipment_of,
-};
+use super::{CircuitOptions, CircuitReport, CostLine, Costing, DeviceKind, SheetCell, TakeoffSettings, Workbook, ahu_of, device_of, equipment_of};
 use crate::Result;
 
 /// What the check of the lighting assumes.
@@ -190,11 +188,12 @@ fn round2(v: f64) -> f64 {
 }
 
 impl crate::Drawing {
-    /// The cables, devices, boards and loads of the HVAC equipment of model space for the level named `level`, with the circuits as they are checked.
+    /// The cables, devices, boards and loads of the HVAC equipment of model space, with the circuits as they are checked.
+    /// `level` only names the takeoff: the drawing is the one of that level ([`crate::Drawing`] restricted by the caller).
     pub fn elec_takeoff(&self, level: &str, opts: &CircuitOptions) -> Result<ElecTakeoff> {
         let mut t = ElecTakeoff { level: level.to_string(), ..ElecTakeoff::default() };
         for e in self.model.iter() {
-            if let Some(c) = cable_of(e) {
+            if let Some(c) = Self::cable_in_place(e) {
                 let size = if c.section_mm2.is_some() { c.size_text() } else { "to size".to_string() };
                 super::takeoff::add_subnetwork(&mut t.subnetworks, "cable", &c.circuit, &c.subnetwork, size.clone(), c.length_m());
                 let usage = c.usage.name().to_string();
@@ -208,7 +207,7 @@ impl crate::Drawing {
             } else if let Some(r) = super::any_riser_of(e).filter(|r| r.is_cable() && r.height_mm.is_some()) {
                 // The vertical run of each line of a riser of cables is cable.
                 for l in &r.cable.lines {
-                    let size = l.section_mm2.map_or("riser, to size".to_string(), |s| format!("{s:.0} mm² (riser)"));
+                    let size = l.section_mm2.map_or("riser, to size".to_string(), |s| format!("{s} mm² (riser)"));
                     let (usage, length_m) = (l.usage.name().to_string(), r.height_mm.unwrap_or(0.0) / 1000.0);
                     match t.cables.iter_mut().find(|q| q.size == size && q.usage == usage) {
                         Some(q) => {
@@ -388,7 +387,7 @@ impl ElecTakeoff {
                 C::Num(c.hvac as f64),
                 num(c.power_w),
                 num(c.current_a),
-                C::opt(c.rating_a),
+                C::opt(c.protection_a.or(c.rating_a)),
                 num(c.cable_length_m),
                 C::opt(c.section_mm2),
                 C::opt(c.required_section_mm2),
@@ -432,7 +431,7 @@ impl ElecTakeoff {
             if decimal_comma { t.replace('.', ",") } else { t }
         };
         let opt = |v: Option<f64>| v.map_or(String::new(), num);
-        let cell = |t: &str| if t.contains([';', '"', '\n']) { format!("\"{}\"", t.replace('"', "\"\"")) } else { t.to_string() };
+        let cell = super::xlsx::csv_cell;
         let mut out = super::xlsx::said_heads(
             "Circuit;Board;Use;Phases;Power (W);Current (A);Breaker (A);Length (m);Section drawn (mm2);Section required (mm2);Voltage drop (%);Isc max (kA);Isc min (A);Longest cable (m);Board breaker / breaker;Remarks",
             say,
@@ -441,11 +440,11 @@ impl ElecTakeoff {
             let row = [
                 cell(&c.name),
                 cell(&c.panel),
-                say(&c.usage),
-                say(&c.phases),
+                cell(&say(&c.usage)),
+                cell(&say(&c.phases)),
                 num(c.power_w),
                 num(c.current_a),
-                opt(c.rating_a),
+                opt(c.protection_a.or(c.rating_a)),
                 num(c.cable_length_m),
                 opt(c.section_mm2),
                 opt(c.required_section_mm2),

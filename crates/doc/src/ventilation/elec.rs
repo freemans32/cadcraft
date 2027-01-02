@@ -1299,6 +1299,12 @@ impl crate::Drawing {
         Ok(())
     }
 
+    /// Cable `e` as it is in the drawing: as long as its block is drawn.
+    pub(super) fn cable_in_place(e: &crate::Entity) -> Option<CableParams> {
+        let EntityKind::Insert(i) = &e.kind else { return None };
+        cable_of(e).map(|c| CableParams { length: c.length * i.scale.x.abs(), ..c })
+    }
+
     /// Cable `h` with its data and its two ends in drawing coordinates.
     pub fn cable_ends(&self, h: crate::Handle) -> Option<(CableParams, Vec2, Vec2)> {
         let e = self.entity(h)?;

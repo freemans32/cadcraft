@@ -74,6 +74,11 @@ struct Node {
 }
 
 impl P {
+    /// Whether it is so short that its two ends are on one point: the pipes beside it meet through it.
+    fn within_a_joint(&self) -> bool {
+        self.a.dist(self.b) * self.mm <= MEET_MM
+    }
+
     /// The way it goes from its start to its end, of length 1.
     fn way(&self) -> Vec3 {
         way3(&self.p, self.a, self.b)
@@ -119,7 +124,7 @@ impl crate::Drawing {
             .collect();
         let mut nodes: Vec<Node> = Vec::new();
         // The ends: pipes of one run whose ends are on one point share a node.
-        for (i, pi) in pipes.iter().enumerate() {
+        for (i, pi) in pipes.iter().enumerate().filter(|(_, p)| !p.within_a_joint()) {
             for (at, dir) in [(pi.a, pi.way()), (pi.b, -pi.way())] {
                 if dir == Vec3::ZERO {
                     continue;
@@ -135,7 +140,7 @@ impl crate::Drawing {
             }
         }
         // A pipe that ends against the middle of another of its run is a branch: the other pipe's two ways join the node.
-        for (i, pi) in pipes.iter().enumerate() {
+        for (i, pi) in pipes.iter().enumerate().filter(|(_, p)| !p.within_a_joint()) {
             for at in [pi.a, pi.b] {
                 let tol = MEET_MM / pi.mm.max(1e-9);
                 for (j, pj) in pipes.iter().enumerate() {

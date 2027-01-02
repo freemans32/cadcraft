@@ -440,11 +440,27 @@ fn an_electric_heater_draws_what_it_gives_and_a_radiator_is_found_by_its_power()
     };
     let panel = add(&mut s, json!({"at": [0, 0], "kind": "radiantPanel", "capacity": 1.4}));
     assert!(panel.heating_kw >= Some(1.4) && panel.electric_kw == panel.heating_kw, "{panel:?}");
-    let curtains = [json!("Air curtain 1000 electric 6 kW"), json!("Air curtain 1000 water 6 kW")].map(|m| add(&mut s, json!({"at": [0, 3000], "model": m})));
+    let curtains =
+        [json!("Air curtain 1000 electric 6 kW"), json!("Air curtain 1000 water 6 kW")].map(|m| add(&mut s, json!({"at": [0, 3000], "model": m})));
     assert!(curtains[0].electric_kw.is_some() && curtains[1].electric_kw.is_none());
     // By its power: the shortest of the usual type and height that gives it; the others are chosen by name.
     let rad = add(&mut s, json!({"at": [0, 6000], "kind": "radiator", "capacity": 1.5}));
     assert_eq!(rad.height_mm, 600.0);
     assert!(rad.heating_kw >= Some(1.5) && rad.model.contains(" 22 "), "{}", rad.model);
     assert_eq!(add(&mut s, json!({"at": [0, 9000], "kind": "radiator"})).length_mm, 1000.0, "the one it always was");
+}
+
+#[test]
+fn two_rooms_of_one_name_are_both_checked_for_the_charge() {
+    let mut s = metric();
+    for (x, w) in [(0, 8000), (9000, 2000)] {
+        s.execute("spaceadd", &json!({"points": [[x, 0], [x + w, 0], [x + w, 5000], [x, 5000]], "name": "Bureau", "flow": 100})).unwrap();
+        s.execute("equipmentadd", &json!({"at": [x + w / 2, 2500], "kind": "cassette", "capacity": 3.5})).unwrap();
+    }
+    let ue = s.execute("equipmentadd", &json!({"at": [20000, 2500], "model": "VRV 10 CV", "refrigerant": "R410A", "charge": 20})).unwrap();
+    let edge = 20000.0 - equip(&s, &ue["handle"]).length_mm / 2.0;
+    s.execute("pipeadd", &json!({"points": [[4000, 2500], [10000, 2500], [edge, 2500]], "service": "refrigerantLiquid", "dn": 9.52})).unwrap();
+    let r = s.execute("refrigerantcharge", &json!({})).unwrap();
+    let ok: Vec<bool> = r["systems"][0]["rooms"].as_array().unwrap().iter().map(|x| x["ok"].as_bool().unwrap()).collect();
+    assert_eq!((ok.len(), ok.iter().filter(|o| **o).count()), (2, 1), "{r}");
 }

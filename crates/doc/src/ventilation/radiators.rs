@@ -224,7 +224,8 @@ impl Drawing {
             let storey = self.entity(r.handle).map_or(0, |e| crate::storey_key(&e.common.xdata));
             let here = |on: u64| !crate::storeys_apart(on, storey);
             let needs = r.emitter.radiators_dt50_w.filter(|w| w.is_finite());
-            let mut room = RadiatorRoom { room: r.handle, name: r.name.clone(), needs_w: needs.unwrap_or(0.0), spots: Vec::new(), state: RadiatorState::Placed };
+            let mut room =
+                RadiatorRoom { room: r.handle, name: r.name.clone(), needs_w: needs.unwrap_or(0.0), spots: Vec::new(), state: RadiatorState::Placed };
             match needs {
                 None => room.state = RadiatorState::TooCold,
                 Some(_) if radiators.iter().any(|(p, on)| here(*on) && point_in_polygon(&outline, *p)) => room.state = RadiatorState::Has,
@@ -252,7 +253,8 @@ pub(super) fn free_walls(outline: &[Vec2], openings: &[(Vec2, OpeningParams)], t
     let bottom = EquipmentKind::Radiator.default_bottom_mm().unwrap_or(0.0);
     let thick = BEHIND_MM + ask.panels.thickness_mm();
     let clockwise = outline.iter().zip(outline.iter().cycle().skip(1)).map(|(a, b)| a.cross(*b)).sum::<f64>() < 0.0;
-    let edges: Vec<(Vec2, Vec2)> = outline.iter().copied().zip(outline.iter().copied().cycle().skip(1)).filter(|(a, b)| a.dist(*b) > SHORTEST_MM).collect();
+    let edges: Vec<(Vec2, Vec2)> =
+        outline.iter().copied().zip(outline.iter().copied().cycle().skip(1)).filter(|(a, b)| a.dist(*b) > SHORTEST_MM).collect();
     // Each opening is on the wall it is closest to.
     let mut on: Vec<Vec<(f64, &OpeningParams)>> = edges.iter().map(|_| Vec::new()).collect();
     for (c, o) in openings {
@@ -308,7 +310,7 @@ pub(super) fn free_walls(outline: &[Vec2], openings: &[(Vec2, OpeningParams)], t
     out
 }
 
-/// `free` cut at its windows: one piece round each, the rest without.
+/// `free` cut at its windows: one piece round each, and what is left of the wall beside them.
 fn stretch(out: &mut Vec<Free>, free: Free, windows: &[(f64, f64)]) {
     let mut inside: Vec<(f64, f64)> = windows.iter().copied().filter(|(t, _)| (free.from..=free.to).contains(t)).collect();
     inside.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -316,16 +318,33 @@ fn stretch(out: &mut Vec<Free>, free: Free, windows: &[(f64, f64)]) {
         out.push(free);
         return;
     }
-    let mut from = free.from;
+    let (mut from, mut edge) = (free.from, free.from);
+    let mut beside = Vec::new();
     for (k, (t, half)) in inside.iter().enumerate() {
         // Halfway to the next window at the most.
         let next = inside.get(k + 1).map_or(free.to, |n| (t + n.0) / 2.0 - BESIDE_MM / 2.0);
         let reach = (half + OVER_WINDOW_MM / 2.0).min(t - from).min(next - t);
         if 2.0 * reach >= SHORTEST_MM {
             out.push(Free { from: t - reach, to: t + reach, window: Some(*t), ..free });
+            beside.push((edge, t - reach - BESIDE_MM));
+            edge = t + reach + BESIDE_MM;
         }
         from = next + BESIDE_MM;
     }
+    beside.push((edge, free.to));
+    out.extend(beside.into_iter().filter(|(from, to)| to - from >= SHORTEST_MM).map(|(from, to)| Free { from, to, window: None, ..free }));
+}
+
+/// `free` shared between as many radiators side by side as it takes for `length` mm of them.
+fn side_by_side(free: &Free, length: f64) -> Vec<Free> {
+    let mut n = (length.min(free.length()) / LONGEST_MM).ceil().max(1.0);
+    let each = |n: f64| (free.length() - (n - 1.0) * BESIDE_MM) / n;
+    // One more would only take the room between them.
+    if n > 1.0 && n * each(n) <= (n - 1.0) * LONGEST_MM {
+        n -= 1.0;
+    }
+    let pitch = each(n) + BESIDE_MM;
+    (0..n as usize).map(|k| free.from + k as f64 * pitch).map(|from| Free { from, to: from + each(n), ..*free }).collect()
 }
 
 /// The radiators that give `needs_w` in the free stretches: under the windows, the power shared by their width, then along the longest wall.
@@ -339,12 +358,24 @@ fn share_out(needs_w: f64, mut walls: Vec<Free>, ask: &RadiatorAsk, share: f64) 
     // As many windows as leave each radiator at least the shortest length.
     let mut used = windows.min((needs_w / per_mm / SHORTEST_MM).floor().max(1.0) as usize);
     let mut width: f64 = walls.iter().take(used).map(Free::length).sum();
-    for w in &walls {
+    let mut walls = std::collections::VecDeque::from(walls);
+    // How many of the next ones share what is left.
+    let mut row = 0;
+    while let Some(w) = walls.pop_front() {
         if left < 1.0 {
             break;
         }
+        if w.window.is_none() && row == 0 {
+            let side = side_by_side(&w, left / per_mm);
+            row = side.len();
+            side.into_iter().rev().for_each(|w| walls.push_front(w));
+            continue;
+        }
         // Its part of what is left, by its width among the windows still to serve.
-        let part = if used > 0 { left * w.length() / width.max(1.0) } else { left };
+        let part = if used > 0 { left * w.length() / width.max(1.0) } else { left / row.max(1) as f64 };
+        if w.window.is_none() {
+            row -= 1;
+        }
         if used > 0 {
             used -= 1;
             width -= w.length();
@@ -356,7 +387,14 @@ fn share_out(needs_w: f64, mut walls: Vec<Free>, ask: &RadiatorAsk, share: f64) 
         let middle = w.a + w.dir * ((w.from + w.to) / 2.0) + w.inward * (BEHIND_MM + ask.panels.thickness_mm() / 2.0);
         // The back of the symbol is its +y side: turned to the wall.
         let back = w.inward * -1.0;
-        out.push(RadiatorSpot { at: middle, rotation: back.y.atan2(back.x) - std::f64::consts::FRAC_PI_2, length_mm: length, dt50_w: gives, gives_w: gives * share, under_window: w.window.is_some() });
+        out.push(RadiatorSpot {
+            at: middle,
+            rotation: back.y.atan2(back.x) - std::f64::consts::FRAC_PI_2,
+            length_mm: length,
+            dt50_w: gives,
+            gives_w: gives * share,
+            under_window: w.window.is_some(),
+        });
     }
     out
 }
