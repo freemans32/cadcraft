@@ -251,6 +251,20 @@ type Bends = [Option<(Vec<Station>, Handle)>; 2];
 /// From the joint at each end of a run that rises or drops towards the level run it turns into there, mm; `None` where there is none.
 pub(crate) type Stubs = [Option<Vec2>; 2];
 
+/// The parts of a sloping run into the level runs it meets, level, from the ends of its straight part.
+fn into_runs(path: &mut Vec<Station>, l: &Line, stubs: Stubs, mm: f64) {
+    let beside = |x: f64, s: Vec2| {
+        let p = l.on(x).p;
+        Station::at(Vec3::new(p.x + s.x / mm, p.y + s.y / mm, p.z))
+    };
+    if let Some(s) = stubs[0] {
+        path.insert(0, beside(l.span.0, s));
+    }
+    if let Some(s) = stubs[1] {
+        path.push(beside(l.span.1, s));
+    }
+}
+
 /// The corners of a path turned into curved elbows of `radius` about the axis, or tighter where a side is short; and where each elbow starts and ends, with
 /// the way the path goes there.
 fn rounded(path: &[Station], radius: f64) -> (Vec<Station>, Vec<(Vec3, Vec3)>) {
@@ -284,6 +298,24 @@ fn rounded(path: &[Station], radius: f64) -> (Vec<Station>, Vec<(Vec3, Vec3)>) {
     }
     out.dedup_by(|a, b| (a.p - b.p).len() < 1e-9);
     (out, joints)
+}
+
+/// The path of a run straight up or down between the heights `z` of its axis, drawing units, with its part into the run it meets at each end;
+/// and where it stands in plan.
+fn upright((a, b): (Vec2, Vec2), z: [f64; 2], stubs: Stubs, mm: f64) -> (Vec2, Vec<Station>) {
+    let mid = (a + b) / 2.0;
+    // A hair off the vertical, the way the run at its foot arrives, so that the section does not turn about it.
+    let way = stubs[0].map(|s| s * -1.0).or(stubs[1]).unwrap_or(b - a).normalized();
+    let hair = way * (0.01 / mm);
+    let at = |p: Vec2, z: f64| Station::at(p.to3(z));
+    let mut path = vec![at(mid - hair, z[0]), at(mid + hair, z[1])];
+    if let Some(s) = stubs[0] {
+        path.insert(0, at(mid - hair + s * (1.0 / mm), z[0]));
+    }
+    if let Some(s) = stubs[1] {
+        path.push(at(mid + hair + s * (1.0 / mm), z[1]));
+    }
+    (mid, path)
 }
 
 /// The pipes a run is made of, their outer diameters, mm.
@@ -551,14 +583,7 @@ impl Scene {
         let down = |n: Neck, at_end: bool| l.down_to(&n, at_end, 1.0 / mm, (n.wide_mm * 1.04 / w).clamp(0.5, 1.5));
         path.splice(0..0, necks[0].into_iter().flat_map(|n| down(n, false)).rev().collect::<Vec<_>>());
         path.extend(necks[1].into_iter().flat_map(|n| down(n, true)));
-        if let Some(s) = stubs[0] {
-            let from = l.on(span.0).p;
-            path.insert(0, Station::at(Vec3::new(from.x + u(s.x), from.y + u(s.y), from.z)));
-        }
-        if let Some(s) = stubs[1] {
-            let from = l.on(span.1).p;
-            path.push(Station::at(Vec3::new(from.x + u(s.x), from.y + u(s.y), from.z)));
-        }
+        into_runs(&mut path, &l, stubs, mm);
         let (mut path, elbows) = rounded(&path, u(t));
         let slanted = |x: f64, rake: f64| Station { rake, ..l.on(x) };
         if let Some(m) = mesh[0] {
@@ -622,20 +647,9 @@ impl Scene {
         if !(len > 1e-9 && w > 0.0 && t > 0.0) {
             return;
         }
-        let mid = (a + b) / 2.0;
         // A level run's axis is half its height over its level; a free end stops at its level.
         let z = [u(stubs[0].map_or(low, |_| low + t / 2.0)), u(high + stubs[1].map_or(0.0, |_| t / 2.0))];
-        // A hair off the vertical, the way the run at its foot arrives, so that the section does not turn about it.
-        let way = stubs[0].map(|s| s * -1.0).or(stubs[1]).unwrap_or(b - a).normalized();
-        let hair = way * u(0.01);
-        let at = |p: Vec2, z: f64| Station::at(p.to3(z));
-        let mut path = vec![at(mid - hair, z[0]), at(mid + hair, z[1])];
-        if let Some(s) = stubs[0] {
-            path.insert(0, at(mid - hair + s * (1.0 / mm), z[0]));
-        }
-        if let Some(s) = stubs[1] {
-            path.push(at(mid + hair + s * (1.0 / mm), z[1]));
-        }
+        let (mid, path) = upright((a, b), z, stubs, mm);
         let (path, mut joints) = rounded(&path, u(t));
         let coat = p.insulation.filter(|i| i.side == InsulationSide::Outside).map_or(0.0, |i| 2.0 * i.thickness_mm);
         self.brush = of(if p.flexible || coat > 0.0 { "foil" } else { "galvanised" });
@@ -661,9 +675,30 @@ impl Scene {
         }
     }
 
+    /// A pipe straight up or down, with a curved elbow into the run it meets at each end: its tubes side by side, across the way those runs go.
+    pub(crate) fn vertical_pipe(&mut self, p: &PipeParams, (a, b): (Vec2, Vec2), stubs: Stubs, mm: f64, ink: (Ink, Handle)) {
+        let u = |v: f64| v / mm;
+        let (coat, whole) = (2.0 * p.insulation_mm, p.plan_width_mm());
+        let tubes = tubes(p);
+        let tallest = tubes.iter().fold(0.0_f64, |m, d| m.max(d + coat));
+        let (Some(low), Some(high)) = (p.level_mm, p.end_level_mm) else { return };
+        let z = [u(stubs[0].map_or(low, |_| low + tallest / 2.0)), u(high + stubs[1].map_or(0.0, |_| tallest / 2.0))];
+        let (mid, path) = upright((a, b), z, stubs, mm);
+        let (path, _) = rounded(&path, u((1.5 * tallest).max(40.0)));
+        self.centres.extend([mid.to3(z[0]), mid.to3(z[1])]);
+        self.brush = of(pipe_finish(p.service, Some(p.material), coat > 0.0));
+        let mut y = -whole / 2.0;
+        for d in tubes.iter().map(|d| d + coat).filter(|d| *d > 0.0) {
+            let section = round(u(d / 2.0)).into_iter().map(|(x, z)| (x + u(y + d / 2.0), z)).collect::<Section>();
+            self.carry(&path, &section, true, ink);
+            y += d + PAIR_GAP_MM;
+        }
+        self.brush = 0;
+    }
+
     /// A pipe; `rise`: how much higher a drain is at its two ends than where it lets out, mm; `down`: how much lower the
     /// next length lies at each end, mm.
-    pub(crate) fn pipe(&mut self, p: &PipeParams, (a, b): (Vec2, Vec2), rise: (f64, f64), (down, turns): ((f64, f64), [Option<Turn>; 2]), mm: f64, ink: (Ink, Handle)) {
+    pub(crate) fn pipe(&mut self, p: &PipeParams, (a, b): (Vec2, Vec2), rise: (f64, f64), (down, turns, (stubs, trims)): ((f64, f64), [Option<Turn>; 2], (Stubs, [f64; 2])), mm: f64, ink: (Ink, Handle)) {
         let (len, u) = (a.dist(b), |v: f64| v / mm);
         let whole = p.plan_width_mm();
         if !(len > 1e-9 && whole > 0.0) {
@@ -675,9 +710,18 @@ impl Scene {
         let low = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
         // A rise of 45° takes as much length as height; a run too short for both of its ends stays level.
         let down = if u(down.0 + down.1) < len { down } else { (0.0, 0.0) };
+        // Shortened where the elbow of a rising run starts.
+        let mut span = p.straight_range();
+        span.0 += u(trims[0]);
+        span.1 -= u(trims[1]);
+        // Its two heights when it slopes, else its level and the slope of a drain.
+        let (ends, slope) = match p.end_level_mm {
+            Some(e) if (e - low).abs() >= 1.0 => ((0.0, e - low), span),
+            _ => (rise, (0.0, len)),
+        };
         let height = |x: f64| {
             let dips = (down.0 - x * mm).max(0.0) + (down.1 - (len - x) * mm).max(0.0);
-            u(low + tallest / 2.0 + rise.0 + (rise.1 - rise.0) * (x / len).clamp(0.0, 1.0) - dips)
+            u(low + tallest / 2.0 + ends.0 + (ends.1 - ends.0) * ((x - slope.0) / (slope.1 - slope.0).max(1e-9)).clamp(0.0, 1.0) - dips)
         };
         let mut bends: Vec<f64> = [(down.0, u(down.0)), (down.1, len - u(down.1))].into_iter().filter(|d| d.0 > 0.0).map(|d| d.1).collect();
         bends.sort_by(f64::total_cmp);
@@ -686,10 +730,14 @@ impl Scene {
             let x = if r.at_end { len - u(p.trim_end_mm) } else { u(p.trim_start_mm) };
             Cone { wide: k, tall: k, across: 0.0, up: u(tallest * (k - 1.0)) / 2.0, skew: 0.0, x, at_end: r.at_end }
         });
-        let mut l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &height, bends, cones: cone.into_iter().collect() };
+        let mut l = Line { a, dir: (b - a) / len, len, span, elbow: p.elbow, height: &height, bends, cones: cone.into_iter().collect() };
         let radius = u(1.5 * tallest).max(u(40.0));
         let bent: Bends = [0, 1].map(|k| l.turn(turns[k].as_ref()?, k == 1, radius, (1.0, 1.0), 1.0 / mm));
-        let path = l.stations(1.0 / mm, false);
+        let mut path = l.stations(1.0 / mm, false);
+        into_runs(&mut path, &l, stubs, mm);
+        if stubs.iter().any(Option::is_some) {
+            path = rounded(&path, radius).0;
+        }
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
         let made = of(pipe_finish(p.service, Some(p.material), coat > 0.0));
         let mut y = -whole / 2.0;
@@ -714,19 +762,29 @@ impl Scene {
     }
 
     /// A level length of trunking: its box, its lid, and the couplers between its lengths.
-    pub(crate) fn trunking(&mut self, p: &TrunkingParams, (a, b): (Vec2, Vec2), (mouths, turns): (&[Mouth], [Option<Turn>; 2]), mm: f64, ink: (Ink, Handle)) {
+    pub(crate) fn trunking(&mut self, p: &TrunkingParams, (a, b): (Vec2, Vec2), (mouths, turns, (stubs, trims)): (&[Mouth], [Option<Turn>; 2], (Stubs, [f64; 2])), mm: f64, ink: (Ink, Handle)) {
         let (len, u) = (a.dist(b), |v: f64| v / mm);
         if !(len > 1e-9 && p.width_mm > 0.0 && p.height_mm > 0.0) {
             return;
         }
         // A tray is drawn from its bottom.
-        let z = u(p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + if p.usage.is_tray() { 0.0 } else { p.height_mm / 2.0 });
-        let mut l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &|_| z, bends: Vec::new(), cones: Vec::new() };
+        let middle = if p.usage.is_tray() { 0.0 } else { p.height_mm / 2.0 };
+        let low = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+        let rise = p.end_level_mm.map_or(0.0, |e| e - low);
+        let mut span = p.straight_range();
+        span.0 += u(trims[0]);
+        span.1 -= u(trims[1]);
+        let height = |x: f64| u(low + middle + rise * ((x - span.0) / (span.1 - span.0).max(1e-9)).clamp(0.0, 1.0));
+        let mut l = Line { a, dir: (b - a) / len, len, span, elbow: p.elbow, height: &height, bends: Vec::new(), cones: Vec::new() };
         self.brush = of("ceramic");
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
         // Into a riser, bent up or down to where its ladder goes on.
         let bent: Bends = [0, 1].map(|k| l.turn(turns[k].as_ref()?, k == 1, u(tray_radius(p.height_mm)), (1.0, 1.0), 1.0 / mm));
-        let path = l.stations(1.0 / mm, true);
+        let mut path = l.stations(1.0 / mm, true);
+        into_runs(&mut path, &l, stubs, mm);
+        if stubs.iter().any(Option::is_some) {
+            path = rounded(&path, u(tray_radius(p.height_mm))).0;
+        }
         for (bend, riser) in bent.iter().flatten() {
             let ink = (ink.0, *riser);
             if p.usage.is_tray() {
@@ -751,7 +809,7 @@ impl Scene {
         &mut self,
         p: &CableParams,
         ends: (Vec2, Vec2),
-        (drops, units, lying, lay): (&[(Vec2, Vec2, f64)], &[(Vec2, f64, Vec2, f64)], &[(f64, f64, f64)], Option<f64>),
+        (drops, units, lying, lay): (&[(Vec2, Vec2, f64)], &[(Vec2, f64, Vec2, f64)], &[crate::trays::Lying], Option<f64>),
         mm: f64,
         ink: (Ink, Handle),
     ) {
@@ -764,11 +822,11 @@ impl Scene {
         let at = |p: Vec3| Station::at(p);
         let section = round(u(CABLE_MM / 2.0)).into_iter().step_by(2).collect::<Section>();
         let (len, mut path, mut x) = (ends.0.dist(ends.1), Vec::new(), 0.0);
-        for &(from, to, height) in lying {
+        for &(from, to, low, high) in lying {
             if from > x {
                 path.extend([(x, usual), (from, usual)]);
             }
-            path.extend([(from, u(height)), (to, u(height))]);
+            path.extend([(from, u(low)), (to, u(high))]);
             x = to;
         }
         if x < len {

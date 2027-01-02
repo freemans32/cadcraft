@@ -69,13 +69,13 @@ fn runs(d: &Drawing, mm: f64) -> Vec<Run> {
             let (low, round) = (p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM), wide <= tall * 1.2);
             // A drain with a slope is higher at one end.
             let up = rises.get(&e.handle).copied().unwrap_or_default();
-            let lows = (low + up.0, low + up.1);
+            let lows = p.end_level_mm.map_or((low + up.0, low + up.1), |end| (low, end));
             return Some(Run { handle, floor, body: Body::Pipe, ends: (a, b), wide, tall, round, lows, certain: p.level_mm.is_some() });
         }
         let (p, a, b) = d.trunking_ends(e.handle)?;
         let low = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
         let (wide, tall) = (p.width_mm, p.height_mm);
-        Some(Run { handle, floor, body: Body::Trunking, ends: (a, b), wide, tall, round: false, lows: (low, low), certain: p.level_mm.is_some() })
+        Some(Run { handle, floor, body: Body::Trunking, ends: (a, b), wide, tall, round: false, lows: (low, p.end_level_mm.unwrap_or(low)), certain: p.level_mm.is_some() })
     };
     d.model.iter().filter(|e| !d.hidden_by_level(e)).filter_map(run).filter(|r| r.ends.0.dist(r.ends.1) > 1e-9 && r.wide > 0.0 && r.tall > 0.0).collect()
 }
@@ -127,6 +127,10 @@ fn of_storey(d: &Drawing, gap: f64, tall: Option<f64>) -> Vec<Hole> {
                 let middle = piece.quad.iter().fold(Vec2::ZERO, |s, q| s + *q) / 4.0;
                 let cut = |r: &Run| {
                     let ((a, b), len) = (r.ends, r.ends.0.dist(r.ends.1));
+                    // One straight up or down goes through no wall: its hole is in a slab.
+                    if len * mm <= 30.0 && (r.lows.1 - r.lows.0).abs() >= 100.0 {
+                        return None;
+                    }
                     let (from, to) = ((a - middle).dot(n), (b - middle).dot(n));
                     // From one side of the middle of the wall to the other: a run cut in two there counts once.
                     if (from <= 0.0) == (to <= 0.0) {
@@ -169,6 +173,7 @@ fn of_storey(d: &Drawing, gap: f64, tall: Option<f64>) -> Vec<Hole> {
         let tall = storey_height(d, e).or(tall);
         out.extend(shaft(e, floor, tall, mm).into_iter().flatten().flatten());
         out.extend(climb(e, floor, tall, gap, mm).into_iter().flatten().flatten());
+        out.extend(upright(d, e, floor, tall, gap, mm).into_iter().flatten().flatten());
     }
     out
 }
@@ -228,6 +233,35 @@ fn climb(e: &Entity, floor: f64, tall: Option<f64>, gap: f64, mm: f64) -> Option
     };
     let over = tall.filter(|t| low.max(low + rise) > *t && low.min(low + rise) < *t);
     let under = (low.min(low + rise) < 0.0 && low.max(low + rise) > 0.0).then_some(0.0);
+    Some([over.map(hole), under.map(hole)])
+}
+
+/// The holes of a duct or a pipe straight up or down: in the slabs it goes through, as for a length of trunking.
+fn upright(d: &Drawing, e: &Entity, floor: f64, tall: Option<f64>, gap: f64, mm: f64) -> Option<[Option<Hole>; 2]> {
+    let (body, (a, b), (low, high), (wide, deep), round, certain) = if let Some((p, a, b)) = d.duct_ends(e.handle) {
+        let round = p.shape == cadcraft_doc::DuctShape::Round;
+        (Body::Duct, (a, b), (p.altitude_mm()?, p.end_level_mm?), (p.plan_width_mm(), p.plan_depth_mm()), round, p.is_vertical())
+    } else {
+        let (p, a, b) = d.pipe_ends(e.handle)?;
+        let deep = p.outer_diameter_mm().max(p.dn_mm).max(p.gas_dn_mm) + 2.0 * p.insulation_mm;
+        (Body::Pipe, (a, b), (p.level_mm?, p.end_level_mm?), (p.plan_width_mm(), deep), p.plan_width_mm() <= deep * 1.2, p.is_vertical())
+    };
+    if !certain {
+        return None;
+    }
+    let hole = |z: f64| Hole {
+        wall: None,
+        runs: vec![((e.handle, Handle(0)), body)],
+        at: ((a + b) / 2.0).to3(floor + z / mm),
+        width_mm: wide + 2.0 * gap,
+        height_mm: deep + 2.0 * gap,
+        round,
+        bottom_mm: 0.0,
+        thick_mm: 0.0,
+        certain: true,
+    };
+    let over = tall.filter(|t| low.max(high) > *t && low.min(high) < *t);
+    let under = (low.min(high) < 0.0 && low.max(high) > 0.0).then_some(0.0);
     Some([over.map(hole), under.map(hole)])
 }
 

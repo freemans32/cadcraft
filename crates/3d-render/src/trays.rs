@@ -156,7 +156,7 @@ pub(crate) fn mouths(trays: &[Tray], floor: f64, p: &TrunkingParams, (a, b): (Ve
     let (dir, half) = ((b - a) / len, p.units.to_units(p.width_mm) / 2.0);
     let at = |v: Vec2| ((v - a).dot(dir), (v - a).dot(dir.perp()));
     let mut all: Vec<Mouth> = Vec::new();
-    for t in trays.iter().filter(|t| t.floor == storey(floor) && (t.height_mm - height).abs() < 1.0) {
+    for t in trays.iter().filter(|t| t.floor == storey(floor) && t.height_mm.iter().any(|h| (h - height).abs() < 1.0)) {
         for (end, other) in [t.ends, (t.ends.1, t.ends.0)] {
             let ((x, y), (_, away)) = (at(end), at(other));
             let (from, to) = (x - t.half - span.0, x + t.half - span.0);
@@ -184,8 +184,12 @@ pub(crate) struct Tray {
     floor: i64,
     ends: (Vec2, Vec2),
     half: f64,
-    height_mm: f64,
+    /// Where cables lie in it at its two ends, mm.
+    height_mm: [f64; 2],
 }
+
+/// A stretch of a cable in a tray: from and to, along it, and its height there at each, mm.
+pub(crate) type Lying = (f64, f64, f64, f64);
 
 pub(crate) fn trays(d: &Drawing) -> Vec<Tray> {
     let mm = HvacUnits::of(d).mm_per_unit;
@@ -196,19 +200,22 @@ pub(crate) fn trays(d: &Drawing) -> Vec<Tray> {
             floor: storey(floor_of(d, e)),
             ends: (a, b),
             half: p.width_mm / 2.0 / mm,
-            height_mm: p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + IN_TRAY_MM,
+            height_mm: {
+                let low = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+                [low + IN_TRAY_MM, p.end_level_mm.unwrap_or(low) + IN_TRAY_MM]
+            },
         })
         .collect()
 }
 
 /// Where a cable from `a` to `b` lies in trays: from and to, along it, and its height there, mm; in order, none over another.
-pub(crate) fn lying(trays: &[Tray], floor: f64, (a, b): (Vec2, Vec2)) -> Vec<(f64, f64, f64)> {
+pub(crate) fn lying(trays: &[Tray], floor: f64, (a, b): (Vec2, Vec2)) -> Vec<Lying> {
     let len = a.dist(b);
     if len <= 1e-9 {
         return Vec::new();
     }
     let dir = (b - a) / len;
-    let mut all: Vec<(f64, f64, f64)> = trays
+    let mut all: Vec<Lying> = trays
         .iter()
         .filter(|t| t.floor == storey(floor))
         .filter_map(|t| {
@@ -226,15 +233,17 @@ pub(crate) fn lying(trays: &[Tray], floor: f64, (a, b): (Vec2, Vec2)) -> Vec<(f6
             if e > len - t.half {
                 e = len;
             }
-            (e - s > t.half).then_some((s, e, t.height_mm))
+            // The height of the tray where a place of the cable is beside it.
+            let z = |x: f64| t.height_mm[0] + (t.height_mm[1] - t.height_mm[0]) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0);
+            (e - s > t.half).then_some((s, e, z(s), z(e)))
         })
         .collect();
     all.sort_by(|p, q| p.0.total_cmp(&q.0));
-    let mut out: Vec<(f64, f64, f64)> = Vec::new();
-    for (s, e, z) in all {
+    let mut out: Vec<Lying> = Vec::new();
+    for (s, e, z0, z1) in all {
         let from = out.last().map_or(s, |l| s.max(l.1));
         if e > from {
-            out.push((from, e, z));
+            out.push((from, e, z0 + (z1 - z0) * (from - s) / (e - s), z1));
         }
     }
     out

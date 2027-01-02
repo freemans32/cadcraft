@@ -45,8 +45,14 @@ fn height(d: &mut Drawing, h: Handle, to: Option<f64>) -> Result<Option<(&'stati
             q.end_level_mm = q.end_level_mm.map(|end| end + v - q.altitude_mm().unwrap_or(v));
             q.level_mm = Some(v);
         };
-        cadcraft_doc::pipe_of => regenerate_pipe, |p| p.level_mm, |q, v| q.level_mm = Some(v);
-        cadcraft_doc::trunking_of => regenerate_trunking, |p| p.level_mm, |q, v| q.level_mm = Some(v);
+        cadcraft_doc::pipe_of => regenerate_pipe, |p| p.level_mm, |q, v| {
+            q.end_level_mm = q.end_level_mm.map(|end| end + v - q.level_mm.unwrap_or(v));
+            q.level_mm = Some(v);
+        };
+        cadcraft_doc::trunking_of => regenerate_trunking, |p| p.level_mm, |q, v| {
+            q.end_level_mm = q.end_level_mm.map(|end| end + v - q.level_mm.unwrap_or(v));
+            q.level_mm = Some(v);
+        };
         cadcraft_doc::air_terminal_of => regenerate_air_terminal, |p| p.bottom_mm, |q, v| q.bottom_mm = Some(v);
         cadcraft_doc::equipment_of => regenerate_equipment, |p| p.bottom_mm, |q, v| q.bottom_mm = Some(v);
         cadcraft_doc::ahu_of => regenerate_ahu, |p| p.bottom_mm, |q, v| q.bottom_mm = Some(v);

@@ -951,3 +951,35 @@ fn walkways_and_stairs_are_drawn_and_a_grating_is_open() {
         }
     }
 }
+
+/// A pipe or a tray that rises stands between its level runs, with elbows that reach out to them; a refrigerant pair and a sloping tray are drawn too.
+#[test]
+fn rising_pipes_and_trays_have_their_elbows() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    let hot = json!({"points": [[0, 0], [1500, 0]], "service": "hotWater", "dn": 80, "insulation": 30, "altitude": 0.5, "rise": 2.5});
+    let mut made = Vec::new();
+    for (command, params) in [
+        ("pipeadd", hot),
+        ("pipeadd", json!({"points": [[1520, 0], [3500, 0]], "service": "hotWater", "dn": 80, "insulation": 30, "altitude": 3, "rise": -1, "steepness": 45})),
+        ("pipeadd", json!({"points": [[0, -900], [1500, -900]], "service": "refrigerantPair", "insulation": 19, "altitude": 2.5, "rise": -2})),
+        ("trunkingadd", json!({"points": [[0, -2900], [1500, -2900]], "usage": "perforatedTray", "level": 0.3, "rise": 2, "steepness": 45})),
+    ] {
+        let r = s.execute(command, &params).unwrap();
+        made.extend(r["handles"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_owned()));
+    }
+    let d = s.doc().unwrap();
+    let scene = cadcraft_3d_render::Scene::of_model(d);
+    let mut uprights = 0;
+    for e in d.model.iter().filter(|e| made.contains(&e.handle.hex())) {
+        let p: Vec<_> = scene.tris.iter().filter(|t| t.handle == e.handle).flat_map(|t| t.p).collect();
+        assert!(!p.is_empty(), "every run is drawn");
+        if let Some((q, ..)) = d.pipe_ends(e.handle).filter(|r| r.0.is_vertical()) {
+            uprights += 1;
+            let span = |f: fn(&cadcraft_geom::Vec3) -> f64| p.iter().map(f).fold(f64::MIN, f64::max) - p.iter().map(f).fold(f64::MAX, f64::min);
+            assert!(span(|p| p.z) > q.rise_mm().abs() - 100.0 && span(|p| p.x) > 100.0, "upright with its elbow: {} {}", span(|p| p.z), span(|p| p.x));
+        }
+    }
+    assert!(uprights >= 2, "{uprights}");
+}
