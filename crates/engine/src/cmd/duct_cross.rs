@@ -56,6 +56,7 @@ fn clear(s: &mut Session, hs: &[Handle]) -> Result<usize> {
         p.jogs.clear();
         next.push((*h, p));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, p) in &next {
         d.regenerate_duct(*h, p).map_err(doc_err)?;

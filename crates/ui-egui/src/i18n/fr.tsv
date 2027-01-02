@@ -9944,6 +9944,7 @@ echo	{a} objects imported from {b}	{a} objets importés de {b}
 	The fence has too many pieces: draw it in several parts.	La clôture a trop de pièces : dessinez-la en plusieurs parties.
 	A gate is 500 to 15000 mm wide.	Un portail fait de 500 à 15000 mm de large.
 	A gate and its posts stand on one straight side of the fence.	Un portail et ses poteaux tiennent sur un seul côté droit de la clôture.
+	The leaves of the gate are too narrow for their frame.	Les vantaux du portail sont trop étroits pour leur cadre.
 	There is already a gate there.	Il y a déjà un portail à cet endroit.
 	A fence needs a path.	Une clôture a besoin d'un tracé.
 	Select fences only.	Sélectionnez seulement des clôtures.
@@ -10206,3 +10207,10 @@ option	unequal	Inégaux
 	With a door	Avec une porte
 	Solid foot row and a door	Allège pleine et une porte
 	Opening lights at the top	Ouvrants en haut
+	Enter altitude of the underside where it starts (m)	Saisissez l’altitude du dessous au départ (m)
+	Enter angle with the horizontal (degrees, 90: straight up or down)	Saisissez l’angle avec l’horizontale (degrés, 90 : tout droit vers le haut ou le bas)
+	Specify the way it goes in plan	Indiquez la direction en plan
+	Requires an angle of 10 to 80 degrees, or 90 to go straight up or down.	Il faut un angle de 10 à 80 degrés, ou 90 pour aller tout droit vers le haut ou le bas.
+	Requires a height of at least 0.10 m.	Il faut une hauteur d’au moins 0,10 m.
+	To go up or down, choose Vertical after a point: the height (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse. From a first point, type altitude 0 to start from the floor.	Pour monter ou descendre, choisissez Vertical après un point : la hauteur (négative : vers le bas), l’angle (90 va tout droit, 45 fait une pente), puis la direction à la souris. Depuis un premier point, tapez l’altitude 0 pour partir du sol.
+echo	Altitude of the underside: {a} m	Altitude du dessous : {a} m

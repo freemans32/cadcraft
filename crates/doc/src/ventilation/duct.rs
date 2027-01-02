@@ -115,6 +115,10 @@ impl DuctJog {
         ]
     }
 }
+/// How long a vertical run is in plan, mm: nearly nothing, but more than what makes two ends one point, so that its foot and its head stay two places.
+pub const VERTICAL_PLAN_MM: f64 = 20.0;
+/// The least height of a run that goes straight up or down, mm.
+pub const VERTICAL_MIN_MM: f64 = 100.0;
 /// Longest duct run, metres.
 pub const MAX_DUCT_LENGTH_M: f64 = 10_000.0;
 const DUCT_FORMAT: &str = "DUCT1";

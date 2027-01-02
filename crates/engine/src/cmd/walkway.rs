@@ -532,6 +532,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         w.validate().map_err(doc_err)?;
         next.push((*h, w));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, w) in &next {
         d.regenerate_walkway(*h, w).map_err(doc_err)?;
@@ -776,7 +777,10 @@ impl Interactive for WalkAddM {
                 match parse_number(t).filter(|v| *v > 0.0) {
                     Some(v) if self.ask == Ask::Height => self.height_mm = Some(v),
                     Some(v) => self.width_mm = Some(v),
-                    None => s.echo("Requires a number of millimetres."),
+                    None => {
+                        s.echo("Requires a number of millimetres.");
+                        return Ok(Step::Continue);
+                    }
                 }
             }
             self.ask = Ask::Point;

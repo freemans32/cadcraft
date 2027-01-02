@@ -426,6 +426,7 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
         sp.validate().map_err(doc_err)?;
         next.push((*h, sp));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, sp) in &next {
         d.regenerate_slab(*h, sp).map_err(doc_err)?;

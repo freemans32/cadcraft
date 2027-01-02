@@ -510,7 +510,7 @@ impl crate::Drawing {
             let parent = net.network.segments.get(i).and_then(|s| s.parent).and_then(|k| report.segments.get(k));
             // The first run of a unit's collar with a size joins it the same way.
             let from_mm = parent.map(|q| q.width_mm).or_else(|| net.collar_widths_mm.get(i).copied().flatten());
-            p.reducer = from_mm.filter(|w| (w - r.width_mm).abs() > 0.5).map(|w| DuctReducer {
+            p.reducer = from_mm.filter(|_| !p.is_vertical()).filter(|w| (w - r.width_mm).abs() > 0.5).map(|w| DuctReducer {
                 from_mm: w,
                 at_end: net.entered_at_end.get(i).copied().unwrap_or(false),
                 across_mm: 0.0,
@@ -737,7 +737,9 @@ fn bare_elbow_turn(nodes: &[Node], n: &Node) -> Option<f64> {
     let bare = n.fittings.iter().any(|f| matches!(f, Fitting::Elbow45 | Fitting::Elbow90))
         && !n.fittings.iter().any(|f| matches!(f, Fitting::TeeStraight | Fitting::TeeBranch));
     let up = nodes.get(n.parent?)?;
+    // A run that only goes up or down from the one before it does not turn in plan.
     bare.then(|| ((n.to - n.from).angle().to_degrees() - (up.to - up.from).angle().to_degrees() + 540.0).rem_euclid(360.0) - 180.0)
+        .filter(|turn| turn.abs() >= ELBOW_45_DEG)
 }
 
 /// What reading the networks of a drawing shares: the objects found, and which ducts and
@@ -790,6 +792,20 @@ impl Scan<'_> {
     fn altitude_of(&self, i: usize) -> Option<f64> {
         let d = self.ducts.get(i)?;
         d.params.level_mm.or_else(|| self.void_over(d).and_then(|(_, b)| b))
+    }
+
+    /// The altitude of duct `i` at the end that is at `p`: a run that slopes has two.
+    fn altitude_at(&self, i: usize, p: Vec2) -> Option<f64> {
+        let d = self.ducts.get(i)?;
+        if d.params.rise_mm() == 0.0 { self.altitude_of(i) } else { d.params.altitude_at_mm(p.dist(d.b) < p.dist(d.a)) }
+    }
+
+    /// The way duct `i` goes from `f` to `t`, up or down included (x, y, z; of length 1).
+    fn way(&self, i: usize, f: Vec2, t: Vec2) -> [f64; 3] {
+        let rise = self.ducts.get(i).map_or(0.0, |d| self.units.to_units(d.params.rise_mm()) * if t.dist(d.b) <= t.dist(d.a) { 1.0 } else { -1.0 });
+        let v = [t.x - f.x, t.y - f.y, rise];
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-12);
+        v.map(|x| x / len)
     }
 
     fn take(&mut self, i: usize) {
@@ -998,8 +1014,12 @@ impl Scan<'_> {
     /// Each run's far end leads on to the runs that start there.
     fn grow(&mut self, nodes: &mut Vec<Node>, air: AirDirection) {
         let mut next = 0;
+        let vertical: Vec<usize> = (0..self.ducts.len()).filter(|i| self.ducts.get(*i).is_some_and(|d| d.params.is_vertical())).collect();
         while let Some(n) = nodes.get(next) {
             let (to, from) = (n.to, n.from);
+            // The foot and the head of a vertical run are at one place in plan: a run joins the one whose altitude is nearest to its own.
+            let here = self.altitude_at(n.duct, to);
+            let off = |z: Option<f64>| here.zip(z).map(|(h, z)| (h - z).abs());
             let (parent_diameter, storey) = self.ducts.get(n.duct).map_or((0.0, 0), |d| (d.params.plan_width_mm(), d.storey));
             let mut children: Vec<(usize, Vec2, Vec2)> = Vec::new();
             for i in 0..self.ducts.len() {
@@ -1008,7 +1028,20 @@ impl Scan<'_> {
                 let meet = self.tol.max(self.units.to_units(AXIS_REACH * d.params.plan_width_mm().max(parent_diameter)));
                 // On one storey the ends meet; from one to another only a riser joins them.
                 let meets = |end: Vec2| if d.storey == storey { end.near(to, meet) } else { self.riser_links(air, (storey, to), (d.storey, end)) };
-                let (f, t) = if meets(d.a) {
+                let upright = vertical.contains(&i);
+                if !upright
+                    && let (Some(z), Some(mine)) = (self.altitude_at(i, if meets(d.a) { d.a } else { d.b }), here)
+                    && vertical.iter().filter_map(|v| self.ducts.get(*v)).filter(|v| v.storey == storey && v.a.near(to, meet)).any(|v| {
+                        [false, true]
+                            .iter()
+                            .filter_map(|e| v.params.altitude_at_mm(*e))
+                            .any(|l| (l - z).abs() + LEVEL_TOLERANCE_MM < (mine - z).abs())
+                    })
+                {
+                    continue;
+                }
+                let head_first = upright && off(self.altitude_at(i, d.b)) < off(self.altitude_at(i, d.a));
+                let (f, t) = if meets(d.a) && !(head_first && meets(d.b)) {
                     (d.a, d.b)
                 } else if meets(d.b) {
                     (d.b, d.a)
@@ -1019,11 +1052,15 @@ impl Scan<'_> {
                 children.push((i, f, t));
             }
             // The straightest child goes through the tee, the others turn into it.
-            let heading = (to - from).normalized();
-            let turn = |f: Vec2, t: Vec2| heading.dot((t - f).normalized()).clamp(-1.0, 1.0).acos().to_degrees();
+            let heading = self.way(n.duct, from, to);
+            let ways: Vec<(usize, [f64; 3])> = children.iter().map(|c| (c.0, self.way(c.0, c.1, c.2))).collect();
+            let turn = |i: usize| {
+                let w = ways.iter().find(|w| w.0 == i).map_or([0.0; 3], |w| w.1);
+                (heading[0] * w[0] + heading[1] * w[1] + heading[2] * w[2]).clamp(-1.0, 1.0).acos().to_degrees()
+            };
             // A duct that leaves the junction straight back along the one the air came by lies on it
             // (two ducts one over the other at a unit's stacked collars): it does not continue it.
-            let stacked: Vec<usize> = children.iter().filter(|c| turn(c.1, c.2) > STACKED_BACK_DEG).map(|c| c.0).collect();
+            let stacked: Vec<usize> = children.iter().filter(|c| turn(c.0) > STACKED_BACK_DEG).map(|c| c.0).collect();
             for i in &stacked {
                 if let Some(t) = self.taken.get_mut(*i) {
                     *t = false;
@@ -1049,10 +1086,10 @@ impl Scan<'_> {
                     children.retain(|c| !others.contains(&c.0));
                 }
             }
-            children.sort_by(|x, y| turn(x.1, x.2).total_cmp(&turn(y.1, y.2)));
+            children.sort_by(|x, y| turn(x.0).total_cmp(&turn(y.0)));
             let many = children.len() > 1;
             for (k, (i, f, t)) in children.into_iter().enumerate() {
-                let fittings = junction_fittings(many, k, turn(f, t));
+                let fittings = junction_fittings(many, k, turn(i));
                 nodes.push(Node {
                     duct: i,
                     parent: Some(next),
@@ -1085,7 +1122,8 @@ impl Scan<'_> {
         // Each terminal to the run that ends nearest its centre: a branch that stops beside it leaves it to its flexible duct.
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, ni, ti) in pairs {
-            if let (Some(n), Some(t), Some(x)) = (nodes.get_mut(ni).filter(|n| n.terminal.is_none()), self.terminals.get(ti), self.touched.get_mut(ti))
+            if let (Some(n), Some(t), Some(x)) =
+                (nodes.get_mut(ni).filter(|n| n.terminal.is_none()), self.terminals.get(ti), self.touched.get_mut(ti))
                 && !*x
             {
                 n.terminal = Some((t.handle, t.params.flow_m3h, t.params.model.pressure_drop_pa));
@@ -1138,6 +1176,12 @@ impl Scan<'_> {
                     .map(|(.., l)| *l)
             };
             d.params.level_mm.or_else(collar).or_else(|| self.void_over(d).and_then(|(_, b)| b))
+        };
+        // The same where a run is entered, or left: one that slopes has another at each end.
+        let altitude_met = |old: usize, leaving: bool| -> Option<f64> {
+            let n = nodes.get(old)?;
+            let d = self.ducts.get(n.duct)?;
+            if d.params.rise_mm() == 0.0 { altitude(old) } else { d.params.altitude_at_mm((n.from == d.b) != leaving) }
         };
         let mut segments = Vec::with_capacity(kept.len());
         let mut handles = Vec::with_capacity(kept.len());
@@ -1195,7 +1239,10 @@ impl Scan<'_> {
                         ),
                     ))
                     .chain(std::iter::repeat_n(Fitting::Elbow45, 4 * d.params.jogs.len()))
-                    .chain(std::iter::repeat_n(Fitting::Elbow45, 2 * usize::from(step_between(n.parent.and_then(altitude), altitude(old)).is_some())))
+                    .chain(std::iter::repeat_n(
+                        Fitting::Elbow45,
+                        2 * usize::from(step_between(n.parent.and_then(|p| altitude_met(p, true)), altitude_met(old, false)).is_some()),
+                    ))
                     .collect(),
                 terminal: n.terminal.map(|(_, flow, pa)| Terminal { flow_m3h: flow, pressure_drop_pa: pa }),
                 diameter_mm: (d.params.imposed && d.params.shape == DuctShape::Round).then_some(d.params.diameter_mm).or(match riser_size {

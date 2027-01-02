@@ -212,6 +212,7 @@ fn run_curtainedit(s: &mut Session, p: &Value) -> Result<Value> {
         c.validate().map_err(doc_err)?;
         next.push((*h, c));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, c) in &next {
         d.regenerate_curtain(*h, c).map_err(doc_err)?;
@@ -286,7 +287,10 @@ impl Interactive for CurtainAddM {
             if let Input::Text(t) | Input::Keyword(t) = &i {
                 match parse_number(t).filter(|v| (300.0..=100_000.0).contains(v)) {
                     Some(v) => self.last.curtain.height_mm = v,
-                    None => s.echo("Requires a height of 300 to 100000 mm."),
+                    None => {
+                        s.echo("Requires a height of 300 to 100000 mm.");
+                        return Ok(Step::Continue);
+                    }
                 }
             }
             self.asking_height = false;

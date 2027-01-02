@@ -549,6 +549,7 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(other("Select ceiling grids, stairs or railings only."));
         }
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, n) in &next {
         match n {

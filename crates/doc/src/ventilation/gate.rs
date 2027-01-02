@@ -446,6 +446,9 @@ impl GateSpec {
         if !within(self.pier_mm, 20.0, 1500.0) {
             return Err(invalid("The posts of a gate are 20 to 1500 mm wide."));
         }
+        if self.leaves(0.0, 0.0).iter().any(|l| l.width < 2.0 * PLAY_MM + 3.0 * FRAME_MM) {
+            return Err(invalid("The leaves of the gate are too narrow for their frame."));
+        }
         if !ok(self.open_pct, 0.0, 100.0) {
             return Err(invalid("A gate is drawn 0 to 100 % open."));
         }
@@ -713,8 +716,11 @@ impl GateSpec {
     }
 
     /// Every piece to buy, for posts `pier` mm wide. Each length is that of the piece in place: neither cuts nor joints are added.
-    pub(super) fn quantities_between(&self, pier: f64) -> Vec<WorkQuantity> {
-        let w = self.build_between(0.0, pier);
+    pub(super) fn quantities_between(&self, pier: f64, down: [f64; 2]) -> Vec<WorkQuantity> {
+        let mut w = self.build_between(0.0, pier);
+        for (b, down) in w.boxes.iter_mut().filter(|b| b.part == GatePart::Pier).zip(down) {
+            b.low_mm -= down;
+        }
         let mut out = Vec::new();
         let mut add = |item: &str, detail: String, count: Option<usize>, length: Option<f64>, area_m2: Option<f64>| {
             let length_m = length.map(|v| v / 1000.0);
@@ -908,7 +914,7 @@ impl GateParams {
     }
 
     pub fn quantities(&self) -> Vec<WorkQuantity> {
-        self.spec.quantities_between(self.spec.pier_side())
+        self.spec.quantities_between(self.spec.pier_side(), [0.0; 2])
     }
 
     pub fn label_text(&self) -> String {
@@ -994,12 +1000,15 @@ impl crate::Drawing {
                 if p.validate().is_err() {
                     return Ok(false);
                 }
+                // Turned once it could be redrawn.
+                self.regenerate_gate(h, &p)?;
                 let turn = local.angle();
                 self.modify_entity(h, |e| {
                     if let EntityKind::Insert(i) = &mut e.kind {
                         i.rotation += turn;
                     }
                 })?;
+                return Ok(true);
             }
             2 if (local.y < 0.0) != p.spec.flip => p.spec.flip = !p.spec.flip,
             _ => return Ok(false),
@@ -1066,7 +1075,7 @@ mod tests {
     fn every_piece_is_counted() {
         for (name, s) in every() {
             let w = s.build_open(0.0);
-            let q = s.quantities_between(s.pier_side());
+            let q = s.quantities_between(s.pier_side(), [0.0; 2]);
             let count = |item: &str| q.iter().filter(|l| l.item == item).filter_map(|l| l.count).sum::<usize>();
             for (part, item) in [
                 (GatePart::Slat, "Horizontal slat"),

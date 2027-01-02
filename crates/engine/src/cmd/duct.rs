@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("ductadd", "Duct", run_ductadd)
             .menu(&["Draw", "HVAC", "Duct"])
             .params(
-                "{points (2 or more; one round duct per segment), diameter? (mm), kind?: auto|main|branch|connection, \
+                "{points (2 or more; one round duct per segment; or 1 with `rise`), rise? (m, above 0 up, below 0 down: a length that goes up or down at the last point, from `altitude`, else from the floor), slope? (degrees with the horizontal: 90, the default, goes straight up or down, else 10 to 80), angle? (degrees, the way it goes in plan; default: that of the last segment), altitude? (m: the underside), diameter? (mm), kind?: auto|main|branch|connection, \
                  width? + height? (mm; a rectangular duct), air?: auto|supply|extract|fresh|exhaust (auto: from the terminals it serves), flexible? (true: a flexible duct; with insulation it is an acoustic duct, 25 or 50 mm), insulation? (outside, inside or none) + insulationThickness? (mm, default 30), labelHeight? (mm)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(DuctAddM::new(s)))),
@@ -200,9 +200,9 @@ fn duct_air_param(cmd: &str, p: &Value) -> Result<Option<Option<AirDirection>>> 
 
 fn ahu_kind_param(cmd: &str, p: &Value) -> Result<Option<AhuKind>> {
     match str_param(p, "type") {
-        Some(t) => {
-            AhuKind::parse(t).map(Some).ok_or_else(|| bad(cmd, "`type` must be doubleFlow, supplyUnit, extractUnit, vmcBox, stackedDoubleFlow, roofFan or ductFan"))
-        }
+        Some(t) => AhuKind::parse(t)
+            .map(Some)
+            .ok_or_else(|| bad(cmd, "`type` must be doubleFlow, supplyUnit, extractUnit, vmcBox, stackedDoubleFlow, roofFan or ductFan")),
         None => Ok(None),
     }
 }
@@ -512,6 +512,7 @@ fn run_ahuedit(s: &mut Session, p: &Value) -> Result<Value> {
         a.validate().map_err(doc_err)?;
         next.push((*h, a));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, a) in &next {
         d.regenerate_ahu(*h, a).map_err(doc_err)?;
@@ -827,7 +828,10 @@ pub(super) fn run_ductadd(s: &mut Session, p: &Value) -> Result<Value> {
 /// DUCTADD with the ducts of the drawing already read.
 pub(super) fn ductadd_among(s: &mut Session, p: &Value, runs: &mut Runs) -> Result<Value> {
     const CMD: &str = "ductadd";
-    let pts = super::points_param(p, "points").filter(|v| v.len() >= 2).ok_or_else(|| bad(CMD, "`points` (two or more [x, y]) is required"))?;
+    let rise = metres(CMD, p, "rise")?;
+    let pts = super::points_param(p, "points")
+        .filter(|v| v.len() >= if rise.is_some() { 1 } else { 2 })
+        .ok_or_else(|| bad(CMD, "`points` (two or more [x, y], or one with `rise`) is required"))?;
     if pts.len() > MAX_DUCTS {
         return Err(bad(CMD, format!("at most {MAX_DUCTS} points")));
     }
@@ -838,7 +842,85 @@ pub(super) fn ductadd_among(s: &mut Session, p: &Value, runs: &mut Runs) -> Resu
             handles.push(add_run(s, &params, *a, *b, runs)?.hex());
         }
     }
+    if let (Some(rise_mm), Some(at)) = (rise, pts.last().copied()) {
+        let slope_deg = metres(CMD, p, "slope")?.map_or(90.0, |v| v / 1000.0);
+        let before = pts.len().checked_sub(2).and_then(|i| pts.get(i));
+        let dir = match metres(CMD, p, "angle")? {
+            Some(v) => Vec2::from_angle((v / 1000.0).to_radians()),
+            None => before.map_or(Vec2::X, |a| (at - *a).normalized()),
+        };
+        let slant = Slant { low_mm: params.level_mm.unwrap_or(0.0), rise_mm, slope_deg };
+        slant.check().map_err(|e| bad(CMD, e))?;
+        handles.push(add_run(s, &slant.on(&params), at, slant.end(&params, at, dir), runs)?.hex());
+    }
     Ok(json!({ "handles": handles }))
+}
+
+/// The finite number `key` of a call, times 1000 (metres to mm).
+fn metres(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_f64().filter(|x| x.is_finite()).map(|x| Some(x * 1000.0)).ok_or_else(|| bad(cmd, format!("`{key}` must be a number"))),
+    }
+}
+
+/// A length of duct that goes up or down: where it starts, by how much, and how steep it is.
+#[derive(Clone, Copy)]
+struct Slant {
+    low_mm: f64,
+    rise_mm: f64,
+    slope_deg: f64,
+}
+
+/// The angle from the horizontal at which a duct goes straight up or down, and the others it can have.
+const UPRIGHT_DEG: f64 = 90.0;
+const SLOPES_DEG: (f64, f64) = (10.0, 80.0);
+const SLOPE_ASKED: &str = "Requires an angle of 10 to 80 degrees, or 90 to go straight up or down.";
+const HEIGHT_ASKED: &str = "Requires a height of at least 0.10 m.";
+
+impl Slant {
+    fn slope_ok(deg: f64) -> bool {
+        deg == UPRIGHT_DEG || (SLOPES_DEG.0..=SLOPES_DEG.1).contains(&deg)
+    }
+    fn height_ok(mm: f64) -> bool {
+        (cadcraft_doc::VERTICAL_MIN_MM..=1.0e6).contains(&mm.abs())
+    }
+    fn check(&self) -> std::result::Result<(), &'static str> {
+        if !Slant::height_ok(self.rise_mm) {
+            return Err(HEIGHT_ASKED);
+        }
+        if Slant::slope_ok(self.slope_deg) { Ok(()) } else { Err(SLOPE_ASKED) }
+    }
+    /// Where it ends in plan, from `at` along `dir`.
+    fn end(&self, p: &DuctParams, at: Vec2, dir: Vec2) -> Vec2 {
+        let plan =
+            if self.slope_deg == UPRIGHT_DEG { cadcraft_doc::VERTICAL_PLAN_MM } else { self.rise_mm.abs() / self.slope_deg.to_radians().tan() };
+        at + dir * p.units.to_units(plan)
+    }
+    /// The run `p`, sloping so.
+    fn on(&self, p: &DuctParams) -> DuctParams {
+        DuctParams { level_mm: Some(self.low_mm), end_level_mm: Some(self.low_mm + self.rise_mm), ..p.clone() }
+    }
+}
+
+/// The end of a duct at `at` in the drawing: its altitude there, the way out of it, and whether it is a vertical one (then where the run goes on: its end
+/// no other duct is on, its far one first).
+fn duct_end_at(s: &Session, at: Vec2) -> Option<(f64, Vec2, Option<Vec2>)> {
+    let d = s.doc().ok()?;
+    let storey = storey_key(&s.common_at(&[at]).xdata);
+    let tol = HvacUnits::of(d).to_units(1.5 * cadcraft_doc::VERTICAL_PLAN_MM);
+    let runs: Vec<_> = d
+        .space(&s.space())?
+        .iter()
+        .filter(|e| storey_key(&e.common.xdata) == storey)
+        .filter_map(|e| d.duct_ends(e.handle).map(|(p, a, b)| (e.handle, p, a, b)))
+        .collect();
+    let (h, p, a, b) = runs.iter().filter(|r| r.2.dist(at) <= tol || r.3.dist(at) <= tol).max_by_key(|r| r.1.is_vertical())?;
+    let taken = |q: Vec2| runs.iter().any(|r| r.0 != *h && (r.2.dist(q) <= 0.5 * tol || r.3.dist(q) <= 0.5 * tol));
+    let at_end = if p.is_vertical() { !taken(*b) || taken(*a) } else { b.dist(at) <= a.dist(at) };
+    let low = p.altitude_at_mm(at_end).or_else(|| cadcraft_doc::laid_ducts(d).get(h).copied())?;
+    let out = if at_end { *b - *a } else { *a - *b }.normalized();
+    Some((low, out, p.is_vertical().then_some(if at_end { *b } else { *a })))
 }
 
 /// The duct the parameters of DUCTADD describe.
@@ -875,17 +957,39 @@ enum DuctAsk {
     Kind,
     Air,
     Material,
+    /// A length that goes up or down: from what altitude, by how much, how steep, which way in plan.
+    Low,
+    Height,
+    Slope,
+    Way,
+}
+
+/// The runs laid one after the other along one line of clicked points.
+#[derive(Default)]
+struct Chain {
+    /// The points clicked: the line the duct follows, by its middle or by one of its edges.
+    pts: Vec<Vec2>,
+    /// How far each run's axis lies to the left of that line (drawing units, negative to its right), one per run.
+    offs: Vec<f64>,
+    handles: Vec<Handle>,
+    /// The altitudes of each run at its start and its end, when it has some.
+    levels: Vec<Option<(f64, f64)>>,
+    /// The altitude where the next run starts.
+    low: Option<f64>,
+    /// It starts with a vertical run.
+    upright: bool,
+    /// The next run starts on a vertical one: its axis is on the point.
+    centred: bool,
 }
 
 struct DuctAddM {
     last: DuctLastUsed,
     /// The size the user typed, if any: sizing then leaves it.
     imposed: Option<Imposed>,
-    /// The points clicked: the line the duct follows, by its middle or by one of its edges.
-    pts: Vec<Vec2>,
-    /// How far each run's axis lies to the left of that line (drawing units, negative to its right), one per run.
-    offs: Vec<f64>,
-    handles: Vec<Handle>,
+    now: Chain,
+    /// The chains before the vertical runs, for Undo.
+    before: Vec<Chain>,
+    slant: Slant,
     ask: DuctAsk,
 }
 
@@ -907,26 +1011,39 @@ pub(super) fn shifted(pts: &[Vec2], offs: &[f64], k: usize) -> (Vec2, Vec2) {
 
 impl DuctAddM {
     fn new(s: &Session) -> Self {
-        DuctAddM { last: s.last_used.duct.clone(), imposed: None, pts: Vec::new(), offs: Vec::new(), handles: Vec::new(), ask: DuctAsk::Point }
+        DuctAddM {
+            last: s.last_used.duct.clone(),
+            imposed: None,
+            now: Chain::default(),
+            before: Vec::new(),
+            slant: Slant { low_mm: 0.0, rise_mm: 3000.0, slope_deg: UPRIGHT_DEG },
+            ask: DuctAsk::Point,
+        }
     }
     /// How far the axis of a run laid now lies to the left of the line clicked.
     fn offset(&self, s: &Session) -> f64 {
+        if self.now.centred {
+            return 0.0;
+        }
         self.params(s).map_or(0.0, |p| p.units.to_units(p.plan_width_mm()) / 2.0 * self.last.justification.side())
     }
     /// Lays run `k` again (or for the first time) from the clicked line, in place of the one there was.
     fn lay(&mut self, s: &mut Session, k: usize) -> Result<()> {
-        let (a, b) = shifted(&self.pts, &self.offs, k);
+        let (a, b) = shifted(&self.now.pts, &self.now.offs, k);
         let mut params = self.params(s)?;
+        if let Some((low, high)) = self.now.levels.get(k).copied().flatten() {
+            (params.level_mm, params.end_level_mm) = (Some(low), (low != high).then_some(high));
+        }
         // Laid by an edge: the run keeps that edge on the line when its width changes later (sizing, Properties).
-        params.kept_edge = self.offs.get(k).copied().filter(|o| *o != 0.0).map(f64::signum);
-        if let Some(old) = self.handles.get(k).copied() {
+        params.kept_edge = self.now.offs.get(k).copied().filter(|o| *o != 0.0).map(f64::signum);
+        if let Some(old) = self.now.handles.get(k).copied() {
             s.doc_mut()?.remove_entity(old);
         }
         let mut runs = Runs::of(s.doc()?);
         let h = add_run(s, &params, a, b, &mut runs)?;
-        match self.handles.get_mut(k) {
+        match self.now.handles.get_mut(k) {
             Some(slot) => *slot = h,
-            None => self.handles.push(h),
+            None => self.now.handles.push(h),
         }
         Ok(())
     }
@@ -955,32 +1072,127 @@ impl DuctAddM {
         Ok(p)
     }
     fn point(&mut self, s: &mut Session, p: Vec2) -> Result<Step> {
-        if let Some(last) = self.pts.last().copied() {
-            if last.near(p, 1e-9) {
-                return Ok(Step::Continue);
-            }
-            let off = self.offset(s);
-            let k = self.offs.len();
-            self.pts.push(p);
-            self.offs.push(off);
-            // The run before takes the corner it now shares with this one.
-            let laid =
-                self.lay(s, k).and_then(|()| if k > 0 && off != 0.0 && (self.offs[k - 1] - off).abs() < 1e-9 { self.lay(s, k - 1) } else { Ok(()) });
-            match laid {
-                Ok(()) => s.last_used.duct = self.last.clone(),
-                Err(e) => {
-                    self.pts.pop();
-                    self.offs.pop();
-                    s.echo(e.to_string());
-                    return Ok(Step::Continue);
-                }
-            }
-            s.last_point = p;
-            return Ok(Step::Continue);
-        }
-        self.pts.push(p);
         s.last_point = p;
+        let Some(last) = self.now.pts.last().copied() else {
+            // On a vertical duct: the run goes on from its free end, at the altitude it has there.
+            let head = duct_end_at(s, p).and_then(|(low, _, head)| head.map(|q| (q, low)));
+            let (at, low) = head.map_or((p, None), |(q, low)| (q, Some(low)));
+            self.now = Chain { pts: vec![at], low, centred: low.is_some(), ..Chain::default() };
+            return Ok(Step::Continue);
+        };
+        if !last.near(p, 1e-9)
+            && let Err(e) = self.run_to(s, p, self.now.low.map(|l| (l, l)))
+        {
+            s.echo(e.to_string());
+        }
         Ok(Step::Continue)
+    }
+    /// Lays the next run, to the clicked point `p`, at the altitudes `levels` of its two ends.
+    fn run_to(&mut self, s: &mut Session, p: Vec2, levels: Option<(f64, f64)>) -> Result<()> {
+        let off = self.offset(s);
+        let k = self.now.offs.len();
+        self.now.pts.push(p);
+        self.now.offs.push(off);
+        self.now.levels.push(levels);
+        // The run before takes the corner it now shares with this one.
+        let shared = k > 0 && off != 0.0 && (self.now.offs[k - 1] - off).abs() < 1e-9;
+        if let Err(e) = self.lay(s, k).and_then(|()| if shared { self.lay(s, k - 1) } else { Ok(()) }) {
+            self.now.pts.pop();
+            self.now.offs.pop();
+            self.now.levels.pop();
+            return Err(e);
+        }
+        self.now.centred = false;
+        self.now.low = levels.map(|l| l.1);
+        s.last_used.duct = self.last.clone();
+        s.last_point = p;
+        Ok(())
+    }
+    /// Where the axis of the last run ends, and the way it goes there; the first point, with nothing before it.
+    fn tip(&self, s: &Session) -> Option<(Vec2, Option<Vec2>)> {
+        let at = self.now.pts.last().copied()?;
+        match self.now.offs.len().checked_sub(1) {
+            Some(k) => {
+                let (a, b) = shifted(&self.now.pts, &self.now.offs, k);
+                Some((b, Some((b - a).normalized())))
+            }
+            None => Some((at, duct_end_at(s, at).map(|e| e.1))),
+        }
+    }
+    /// What the altitude at the last point is, as far as the drawing says: that of the duct there, else the floor.
+    fn low_there(&self, s: &Session) -> f64 {
+        let laid = || self.now.handles.last().and_then(|h| cadcraft_doc::laid_ducts(s.doc().ok()?).get(h).copied());
+        self.now.low.or_else(laid).or_else(|| duct_end_at(s, self.now.pts.last().copied()?).map(|e| e.0)).unwrap_or(0.0)
+    }
+    /// Lays the length that goes up or down, towards `dir` in plan.
+    fn go_up(&mut self, s: &mut Session, dir: Vec2) -> Result<()> {
+        let (Some((at, _)), Some(last)) = (self.tip(s), self.now.pts.last().copied()) else { return Ok(()) };
+        // The runs before it with no altitude of their own are at the one it starts from.
+        for h in self.now.handles.clone() {
+            if let Some((mut p, ..)) = s.doc()?.duct_ends(h).filter(|d| d.0.level_mm.is_none()) {
+                p.level_mm = Some(self.slant.low_mm);
+                s.doc_mut()?.regenerate_duct(h, &p).map_err(doc_err)?;
+            }
+        }
+        for l in self.now.levels.iter_mut().filter(|l| l.is_none()) {
+            *l = Some((self.slant.low_mm, self.slant.low_mm));
+        }
+        let (slant, params) = (self.slant, self.params(s)?);
+        let levels = Some((slant.low_mm, slant.low_mm + slant.rise_mm));
+        if slant.slope_deg == UPRIGHT_DEG {
+            // On the axis of the run before it, whichever edge that one was laid by.
+            let old = std::mem::replace(&mut self.now, Chain { pts: vec![at], upright: true, centred: true, ..Chain::default() });
+            if let Err(e) = self.run_to(s, slant.end(&params, at, dir), levels) {
+                self.now = old;
+                return Err(e);
+            }
+            self.before.push(old);
+            self.now.centred = true;
+        } else {
+            self.run_to(s, slant.end(&params, last, dir), levels)?;
+        }
+        s.echo(format!("Altitude of the underside: {:.2} m", (slant.low_mm + slant.rise_mm) / 1000.0));
+        Ok(())
+    }
+    /// The answers about a length that goes up or down; one that will not do is asked again.
+    fn slant_answer(&mut self, s: &mut Session, text: Option<&str>) -> Result<()> {
+        let typed = text.map(|t| t.replace(',', ".").trim().parse::<f64>().ok().filter(|v| v.is_finite()));
+        let (ask, mm) = (self.ask, typed.map(|t| t.map(|m| m * 1000.0)));
+        let ok = |v: Option<Option<f64>>, now: f64, good: fn(f64) -> bool| v.unwrap_or(Some(now)).filter(|v| good(*v));
+        match ask {
+            DuctAsk::Low => match ok(mm, self.slant.low_mm, |v| v.abs() <= 1.0e5) {
+                Some(v) => (self.slant.low_mm, self.ask) = (v, DuctAsk::Height),
+                None => s.echo("Requires an altitude in metres."),
+            },
+            DuctAsk::Height => match ok(mm, self.slant.rise_mm, Slant::height_ok) {
+                Some(v) => (self.slant.rise_mm, self.ask) = (v, DuctAsk::Slope),
+                None => s.echo(HEIGHT_ASKED),
+            },
+            _ => match ok(typed, self.slant.slope_deg, Slant::slope_ok) {
+                Some(v) => {
+                    (self.slant.slope_deg, self.ask) = (v, DuctAsk::Way);
+                    // Straight up from a duct: its section is along that duct, there is no way to choose.
+                    if v == UPRIGHT_DEG
+                        && let Some((_, Some(dir))) = self.tip(s)
+                    {
+                        self.ask = DuctAsk::Point;
+                        self.go_up(s, dir)?;
+                    }
+                }
+                None => s.echo(SLOPE_ASKED),
+            },
+        }
+        Ok(())
+    }
+    /// The way in plan clicked at `p`, or that of the run before with Enter.
+    fn way_answer(&mut self, s: &mut Session, p: Option<Vec2>) -> Result<()> {
+        let Some((at, before)) = self.tip(s) else { return Ok(()) };
+        let clicked = p.filter(|p| !p.near(at, 1e-9)).map(|p| (p - at).normalized());
+        self.ask = DuctAsk::Point;
+        if let Err(e) = self.go_up(s, clicked.or(before).unwrap_or(Vec2::X)) {
+            s.echo(e.to_string());
+        }
+        Ok(())
     }
     fn keyword(&mut self, s: &mut Session, k: &str) -> Result<Step> {
         match k {
@@ -988,31 +1200,53 @@ impl DuctAddM {
             "Kind" => self.ask = DuctAsk::Kind,
             "Air" => self.ask = DuctAsk::Air,
             "Material" => self.ask = DuctAsk::Material,
-            "Undo" => {
-                if self.pts.len() >= 2
-                    && let Some(h) = self.handles.pop()
-                {
-                    s.doc_mut()?.remove_entity(h);
-                    self.offs.pop();
-                }
-                self.pts.pop();
-                // The run before gives back the corner it shared.
-                if let Some(k) = self.offs.len().checked_sub(1)
-                    && self.offs[k] != 0.0
-                    && let Err(e) = self.lay(s, k)
-                {
-                    s.echo(e.to_string());
-                }
+            "Vertical" if !self.now.pts.is_empty() => {
+                self.slant.low_mm = self.low_there(s);
+                self.ask = if self.now.low.is_some() { DuctAsk::Height } else { DuctAsk::Low };
             }
+            "Undo" => self.undo(s)?,
             _ => {}
         }
         Ok(Step::Continue)
+    }
+    fn undo(&mut self, s: &mut Session) -> Result<()> {
+        if let Some(h) = self.now.handles.pop() {
+            s.doc_mut()?.remove_entity(h);
+            self.now.offs.pop();
+            self.now.low = self.now.levels.pop().flatten().map(|l| l.0);
+            if self.now.upright && self.now.handles.is_empty() {
+                // Back to the runs before the vertical one.
+                self.now = self.before.pop().unwrap_or_default();
+                return Ok(());
+            }
+        }
+        self.now.pts.pop();
+        self.now.centred = self.now.upright && self.now.handles.len() == 1;
+        // The run before gives back the corner it shared.
+        if let Some(k) = self.now.offs.len().checked_sub(1)
+            && self.now.offs[k] != 0.0
+            && let Err(e) = self.lay(s, k)
+        {
+            s.echo(e.to_string());
+        }
+        Ok(())
     }
     fn option(&mut self, s: &mut Session, i: &Input) -> Result<Step> {
         let text = match i {
             Input::Text(t) | Input::Keyword(t) => Some(t.trim().to_string()),
             _ => None,
         };
+        match self.ask {
+            DuctAsk::Way => {
+                self.way_answer(s, if let Input::Point(p) = i { Some(*p) } else { None })?;
+                return Ok(Step::Continue);
+            }
+            DuctAsk::Low | DuctAsk::Height | DuctAsk::Slope => {
+                self.slant_answer(s, text.as_deref())?;
+                return Ok(Step::Continue);
+            }
+            _ => {}
+        }
         match (self.ask, text.as_deref()) {
             (DuctAsk::Diameter, Some(t)) if t.eq_ignore_ascii_case("auto") => self.imposed = None,
             (DuctAsk::Diameter, Some(t)) => {
@@ -1072,9 +1306,17 @@ impl Interactive for DuctAddM {
             } else {
                 "Rigid"
             }),
-            DuctAsk::Point => match self.pts.last().copied() {
+            DuctAsk::Low => {
+                Prompt::new("Enter altitude of the underside where it starts (m)", Accept::TEXT).default(format!("{:.2}", self.slant.low_mm / 1000.0))
+            }
+            DuctAsk::Height => Prompt::new("Enter height of the vertical length (m, negative: down)", Accept::TEXT)
+                .default(format!("{:.2}", self.slant.rise_mm / 1000.0)),
+            DuctAsk::Slope => Prompt::new("Enter angle with the horizontal (degrees, 90: straight up or down)", Accept::TEXT)
+                .default(format!("{}", self.slant.slope_deg)),
+            DuctAsk::Way => Prompt::new("Specify the way it goes in plan", Accept::POINT).base_opt(self.now.pts.last().copied()),
+            DuctAsk::Point => match self.now.pts.last().copied() {
                 None => Prompt::new("Specify start point of duct", Accept::POINT).kw(&["Diameter", "Kind", "Air", "Material"]),
-                last => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(last),
+                last => Prompt::new("Specify next point", Accept::POINT).kw(&["Vertical", "Undo"]).base_opt(last),
             },
         }
     }
@@ -1090,20 +1332,25 @@ impl Interactive for DuctAddM {
         }
     }
     fn preview(&self, _s: &Session, c: Vec2) -> Vec<EntityKind> {
-        self.pts.last().map(|l| vec![EntityKind::Line(cadcraft_doc::Line { a: l.to3(0.0), b: c.to3(0.0) })]).unwrap_or_default()
+        self.now.pts.last().map(|l| vec![EntityKind::Line(cadcraft_doc::Line { a: l.to3(0.0), b: c.to3(0.0) })]).unwrap_or_default()
     }
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
+        // The length that goes up or down, towards the cursor.
+        if let (DuctAsk::Way, Ok(p), Some((at, _))) = (self.ask, self.params(s), self.tip(s)) {
+            let dir = (c - at).normalized();
+            return if c.near(at, 1e-9) { Vec::new() } else { self.slant.on(&p).preview(at, self.slant.end(&p, at, dir)) };
+        }
         // The run under way, as wide as it will be, with the edge Tab chose on the line followed.
         let (DuctAsk::Point, Ok(p)) = (self.ask, self.params(s)) else { return Vec::new() };
         let off = self.offset(s);
-        match self.pts.last().copied() {
+        match self.now.pts.last().copied() {
             // Before the first point: a stretch of duct on the cursor, to choose where it hangs.
             None => {
                 let at = c + Vec2::new(0.0, off);
                 p.preview(at, at + Vec2::new(4.0 * p.units.to_units(p.plan_width_mm()), 0.0))
             }
             Some(last) if !last.near(c, 1e-9) => {
-                let (mut pts, mut offs) = (self.pts.clone(), self.offs.clone());
+                let (mut pts, mut offs) = (self.now.pts.clone(), self.now.offs.clone());
                 pts.push(c);
                 offs.push(off);
                 let (a, b) = shifted(&pts, &offs, offs.len() - 1);
@@ -1355,6 +1602,7 @@ pub(super) fn run_ductedit(s: &mut Session, p: &Value) -> Result<Value> {
             .collect();
         next.extend(others);
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, dp) in &next {
         d.regenerate_duct(*h, dp).map_err(doc_err)?;

@@ -381,6 +381,10 @@ impl FenceParams {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.check(true)
+    }
+
+    fn check(&self, apart: bool) -> Result<()> {
         check_name("fence", &self.name)?;
         check_label_height(self.label_height_mm)?;
         self.units.validate()?;
@@ -432,15 +436,16 @@ impl FenceParams {
         if bays > MAX_BAYS as f64 || len / pitch + bays * self.height_mm / pitch > MAX_PIECES {
             return Err(invalid("The fence has too many pieces: draw it in several parts."));
         }
-        self.check_gates()
+        self.check_gates(apart)
     }
 
-    fn check_gates(&self) -> Result<()> {
+    /// `apart`: two gates too near each other are refused, which a fence saved with them is not.
+    fn check_gates(&self, apart: bool) -> Result<()> {
         if self.gates.len() > MAX_FENCE_GATES {
             return Err(invalid(format!("A fence has at most {MAX_FENCE_GATES} gates.")));
         }
         let sides = self.sides();
-        let mut taken: Vec<(f64, f64)> = Vec::new();
+        let mut taken: Vec<(f64, f64, f64)> = Vec::new();
         for g in &self.gates {
             if !g.at_mm.is_finite() {
                 return Err(invalid("The place of a gate along the fence is not a usable number."));
@@ -451,10 +456,13 @@ impl FenceParams {
             if !sides.iter().any(|t| s0 >= t.s0 - 1.0 && s1 <= t.s1 + 1.0) {
                 return Err(invalid("A gate and its posts stand on one straight side of the fence."));
             }
-            if taken.iter().any(|t| s0 < t.1 - post - 1.0 && s1 > t.0 + post + 1.0) {
+            // Between two ways there is at least the wider of their posts, which they may share.
+            let (from, to) = (g.at_mm, g.at_mm + spec.width_mm);
+            let near = |t: &(f64, f64, f64)| from < t.1 + post.max(t.2) - 1.0 && to > t.0 - post.max(t.2) + 1.0;
+            if apart && taken.iter().any(near) {
                 return Err(invalid("There is already a gate there."));
             }
-            taken.push((s0, s1));
+            taken.push((from, to, post));
         }
         Ok(())
     }
@@ -583,7 +591,6 @@ impl FenceParams {
                 (s, before) = (*s1, *half);
             }
             bays(s, side.s1, [before, post], &mut out);
-            // A side with no room for a bay is still fenced: its posts are there.
         }
         let starts: Vec<(f64, Vec2)> = self.sides().iter().map(|t| (t.s0, t.from)).collect();
         // `from` becomes the point at `s0`.
@@ -598,7 +605,17 @@ impl FenceParams {
         let mut out = FenceBuilt::default();
         let base = self.base_mm();
         let mut gates: Vec<(usize, GateBuilt)> = Vec::new();
-        for t in self.stretches() {
+        let (sides, stretches) = (self.sides(), self.stretches());
+        // A first or a last side too short for a bay still has its post at the end of the fence.
+        let bare = |t: &&Stretch| !stretches.iter().any(|x| x.s0 < t.s1 - 1.5 && x.s1 > t.s0 + 1.5);
+        let alone = |out: &mut FenceBuilt, at: Vec2, dir: Vec2, s: f64| {
+            let ground = self.ground_at(s);
+            self.add_post(out, at, dir, ground, ground + self.height_mm);
+        };
+        if let Some(t) = sides.first().filter(bare) {
+            alone(&mut out, t.from, t.dir, t.s0);
+        }
+        for t in &stretches {
             let (a, b) = (t.from, t.from + t.dir * (t.s1 - t.s0));
             let ground = [self.ground_at(t.s0), self.ground_at(t.s1)];
             let high = ground[0].max(ground[1]);
@@ -626,6 +643,9 @@ impl FenceParams {
             let wire = matches!(self.infill, FenceInfill::Mesh | FenceInfill::Panel | FenceInfill::PanelSlats);
             let clear = if base > 0.0 || wire { 0.0 } else { CLEAR_MM };
             self.fill(&mut out, &Bay { low: bay.low.map(|z| z + clear), ..bay }, self.infill);
+        }
+        if let Some(t) = sides.last().filter(bare) {
+            alone(&mut out, t.from + t.dir * (t.s1 - t.s0), t.dir, t.s1);
         }
         gates.sort_by_key(|g| g.0);
         out.gates = gates.into_iter().map(|g| g.1).collect();
@@ -788,7 +808,11 @@ impl FenceParams {
             }
         }
         for g in &self.gates {
-            add_quantities(&mut out, self.gate_spec(g).quantities_between(self.gate_post(g)));
+            // Its piers go down to the ground, each where it stands.
+            let (spec, post) = (self.gate_spec(g), self.gate_post(g));
+            let ground = [g.at_mm - post / 2.0, g.at_mm + spec.width_mm + post / 2.0].map(|s| self.ground_at(s));
+            let high = ground[0].max(ground[1]);
+            add_quantities(&mut out, spec.quantities_between(post, ground.map(|z| high - z)));
         }
         out
     }
@@ -927,7 +951,7 @@ impl FenceParams {
 
     pub fn from_xdata(tags: &[RawTag]) -> Option<FenceParams> {
         let p: FenceParams = xdata::from_xdata(FENCE_APP, FENCE_FORMAT, tags)?;
-        p.validate().is_ok().then_some(p)
+        p.check(false).is_ok().then_some(p)
     }
 }
 
@@ -1024,6 +1048,32 @@ mod tests {
         FenceGate { at_mm, spec: GateSpec { width_mm, kind, ..Default::default() }, own_look: false, solid: false }
     }
 
+    /// A fence has a post at each end, even when its first or last side is too short for a bay.
+    #[test]
+    fn a_side_too_short_for_a_bay_keeps_its_post() {
+        for path in [[(0.0, 0.0), (5000.0, 0.0), (5000.0, 50.0)], [(5000.0, 50.0), (5000.0, 0.0), (0.0, 0.0)]] {
+            let f = fence("panel", &path);
+            f.validate().unwrap();
+            let posts = f.build().posts;
+            for (x, y) in path {
+                assert_eq!(posts.iter().filter(|p| p.at.dist(Vec2::new(x, y)) < 1.0).count(), 1, "{x},{y} {path:?}");
+            }
+        }
+    }
+
+    /// On a slope the lower pier of a gate is longer: what is counted is what is built.
+    #[test]
+    fn the_piers_of_a_gate_on_a_slope_are_counted_as_long_as_they_are() {
+        let mut f = fence("panel", &[(0.0, 0.0), (8000.0, 0.0)]);
+        f.set_rise(800.0);
+        let g = gate(3000.0, 3000.0, GateOpening::Double);
+        f.gates = vec![FenceGate { own_look: true, spec: GateSpec { pier: GatePier::Render, ..g.spec }, ..g }];
+        f.validate().unwrap();
+        let built: f64 = f.build().gates[0].boxes.iter().filter(|b| b.part == GatePart::Pier).map(|b| b.high_mm - b.low_mm).sum();
+        let counted: f64 = f.quantities().iter().filter(|q| q.item == GatePier::Render.label()).filter_map(|q| q.length_m).sum();
+        assert!((built / 1000.0 - counted).abs() < 1e-6 && counted > 2.0 * f.gates[0].spec.height_mm / 1000.0, "{built} {counted}");
+    }
+
     /// A gate drawn before it could have a look of its own opens as it was; one with its own piers has them instead of the posts of the fence.
     #[test]
     fn a_gate_takes_the_look_of_the_fence_or_has_its_own() {
@@ -1118,6 +1168,26 @@ mod tests {
         assert!(with(vec![gate(500.0, 3000.0), gate(6000.0, 3000.0)]).is_ok());
         assert!(with(vec![gate(3500.0, 3000.0)]).is_err(), "across the corner");
         assert!(with(vec![gate(500.0, 3000.0), gate(2000.0, 1000.0)]).is_err(), "one in the other");
+        // They may share a post, never stand in each other's way, whichever was there first.
+        let wide = |at: f64| {
+            let g = gate(at, 1000.0);
+            FenceGate { own_look: true, spec: GateSpec { pier: GatePier::Render, pier_mm: Some(400.0), ..g.spec }, ..g }
+        };
+        let post = good.post_mm;
+        for (a, b, fits) in [
+            (gate(1000.0, 1000.0), gate(2000.0 + post, 1000.0), true),
+            (gate(1000.0, 1000.0), gate(2000.0, 1000.0), false),
+            (gate(1000.0, 1000.0), wide(1900.0), false),
+            (gate(1000.0, 1000.0), wide(2000.0 + post), false),
+            (gate(1000.0, 1000.0), wide(2400.0), true),
+        ] {
+            for both in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
+                assert_eq!(with(both.clone()).is_ok(), fits, "{both:?}");
+            }
+        }
+        // One that was saved with two gates too near stays a fence.
+        let near = FenceParams { gates: vec![gate(1000.0, 1000.0), gate(2000.0, 1000.0)], ..good.clone() };
+        assert!(FenceParams::from_xdata(&near.to_xdata().unwrap()).is_some());
         assert!(with(vec![gate(f64::NAN, 3000.0)]).is_err() && with(vec![gate(0.0, 1e9)]).is_err());
         for bad in [f64::NAN, f64::INFINITY, -1.0, 1e12] {
             for set in [

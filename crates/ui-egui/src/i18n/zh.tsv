@@ -2642,3 +2642,4 @@ menu	View	视图
 	Ceiling Hatch Settings	吊顶检修口设置
 	Curtain Wall Settings	幕墙设置
 	Rail Support Settings	导轨支架设置
+	To go up or down, choose Vertical after a point: the height (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse. From a first point, type altitude 0 to start from the floor.	要上升或下降，请在一个点之后选择“垂直”：高度（负值：向下）、角度（90 为竖直，45 为斜坡），然后用鼠标指定方向。从第一个点开始时，输入标高 0 即从地面开始。

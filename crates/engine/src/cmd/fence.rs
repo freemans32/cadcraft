@@ -171,6 +171,7 @@ fn run_fenceedit(s: &mut Session, p: &Value) -> Result<Value> {
     }
     warnings.sort_unstable();
     warnings.dedup();
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, f) in &next {
         d.regenerate_fence(*h, f).map_err(doc_err)?;
@@ -288,7 +289,10 @@ impl Interactive for FenceAddM {
                 if self.ask == FenceAsk::Height {
                     match parse_number(t).filter(|v| (300.0..=6000.0).contains(v)) {
                         Some(v) => self.last.fence.height_mm = v,
-                        None => s.echo("Requires a height of 300 to 6000 mm."),
+                        None => {
+                            s.echo("Requires a height of 300 to 6000 mm.");
+                            return Ok(Step::Continue);
+                        }
                     }
                 } else if let Some((_, m)) = MODELS.iter().find(|m| m.0.eq_ignore_ascii_case(t.trim())) {
                     // Each model has its own height.

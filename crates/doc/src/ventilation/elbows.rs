@@ -15,7 +15,7 @@ use cadcraft_geom::Vec2;
 use super::duct::LEVEL_STEP_MIN_MM;
 use super::network::{MAX_DUCTS, STEP_CLEARANCE_MM};
 use super::{
-    AirDirection, AirPort, DuctElbow, DuctParams, DuctReducer, DuctShape, DuctStep, HvacUnits, RiserSize, ahu_of, ducted_terminal_of, duct_of,
+    AirDirection, AirPort, DuctElbow, DuctParams, DuctReducer, DuctShape, DuctStep, HvacUnits, RiserSize, ahu_of, duct_of, ducted_terminal_of,
     equipment_of, riser_of,
 };
 use crate::{EntityKind, Handle, Result, Space, storey_key};
@@ -45,6 +45,10 @@ trait RunParams {
     /// that is flat on that side (an eccentric reducer): ducts only.
     fn units_per_mm(&self) -> f64;
     const ECCENTRIC: bool = false;
+    /// A vertical run has no length in plan for an elbow or a cone: the runs it joins have them.
+    fn vertical(&self) -> bool {
+        false
+    }
     /// A flexible run takes no elbow and no cone.
     fn flexible(&self) -> bool {
         false
@@ -89,6 +93,9 @@ impl RunParams for DuctParams {
     }
     fn flexible(&self) -> bool {
         self.flexible
+    }
+    fn vertical(&self) -> bool {
+        self.is_vertical()
     }
     fn air_role(&self) -> Option<AirDirection> {
         self.air_set.then_some(self.air)
@@ -285,8 +292,14 @@ fn carry_pieces(
 
 /// The steps each run has once the elbows are decided: where two runs meet end to end at other altitudes, the later one (the other when
 /// that one is too short) has the step between them, at that end, on the straight part (not over an elbow); a step there that was written for the joint on
-/// either run is replaced. Steps elsewhere are left.
-fn steps(runs: &[Run], joints: &[[(usize, bool); 2]], next: &[(Option<DuctElbow>, f64, f64)], mm_per_unit: f64) -> Vec<Vec<DuctStep>> {
+/// either run is replaced. Steps elsewhere are left. `on_unit`: the altitudes of the runs that have theirs from the connection they are on.
+fn steps(
+    runs: &[Run],
+    joints: &[[(usize, bool); 2]],
+    next: &[(Option<DuctElbow>, f64, f64)],
+    mm_per_unit: f64,
+    on_unit: &std::collections::HashMap<Handle, f64>,
+) -> Vec<Vec<DuctStep>> {
     let mut out: Vec<Vec<DuctStep>> = runs.iter().map(|r| r.params.steps.clone()).collect();
     let length = |k: usize| runs.get(k).map_or(0.0, |r| r.params.length * mm_per_unit);
     let trims = |k: usize| next.get(k).map_or((0.0, 0.0), |n| (n.1, n.2));
@@ -309,7 +322,8 @@ fn steps(runs: &[Run], joints: &[[(usize, bool); 2]], next: &[(Option<DuctElbow>
             }
         }
         // A run that slopes is at the altitude of the end that is on the joint.
-        let (Some(from), Some(to)) = (ra.params.altitude_at_mm(ae), rb.params.altitude_at_mm(be)) else { continue };
+        let level = |r: &Run, at_end: bool| r.params.altitude_at_mm(at_end).or_else(|| on_unit.get(&r.handle).copied());
+        let (Some(from), Some(to)) = (level(ra, ae), level(rb, be)) else { continue };
         // The later run has the step; one too short for it leaves it to the other.
         for (k, e, shift) in [(b, be, to - from), (a, ae, from - to)] {
             let (lo, hi) = (trims(k).0, length(k) - trims(k).1);
@@ -349,7 +363,8 @@ fn reducers<P: RunParams>(
 ) -> Vec<Option<DuctReducer>> {
     let width = |k: usize| runs.get(k).map_or(0.0, |r| r.params.width_mm());
     let elbow_at = |k: usize, at_end: bool| next.get(k).is_some_and(|n| n.0.is_some_and(|e| e.at_end == at_end));
-    let mut out: Vec<Option<DuctReducer>> = runs.iter().map(|r| r.params.reducer()).collect();
+    let mut out: Vec<Option<DuctReducer>> = runs.iter().map(|r| r.params.reducer().filter(|_| !r.params.vertical())).collect();
+    let vertical = |k: usize| runs.get(k).is_some_and(|r| r.params.vertical());
     // Whether `k` can take a reducer at `at_end` (it has one reducer, at one end).
     fn can_hold(out: &[Option<DuctReducer>], k: usize, at_end: bool) -> bool {
         out.get(k).is_some_and(|r| r.is_none_or(|r| r.at_end == at_end))
@@ -374,7 +389,9 @@ fn reducers<P: RunParams>(
         let [(a, ae), (b, be)] = *j;
         let differs = (width(a) - width(b)).abs() > 0.5;
         // The run that has the elbow is drawn at its own width: the other one takes the cone.
-        let (holder, other) = if elbow_at(a, ae) {
+        let (holder, other) = if vertical(b) {
+            ((a, ae), (b, be))
+        } else if vertical(a) || elbow_at(a, ae) {
             ((b, be), (a, ae))
         } else if elbow_at(b, be) || (has(&out, a, ae) && !has(&out, b, be)) {
             ((a, ae), (b, be))
@@ -383,7 +400,7 @@ fn reducers<P: RunParams>(
         } else {
             ((a, ae), (b, be))
         };
-        if can_hold(&out, holder.0, holder.1) {
+        if !vertical(holder.0) && can_hold(&out, holder.0, holder.1) {
             set(&mut out, holder.0, holder.1, width(other.0), differs);
             if let Some(Some(red)) = out.get_mut(holder.0) {
                 red.across_mm = across(holder, other);
@@ -394,7 +411,7 @@ fn reducers<P: RunParams>(
         }
     }
     // A run ending on the side of another: it joins it. An end where several runs meet only keeps (and renews) the reducer it has.
-    for (k, r) in runs.iter().enumerate() {
+    for (k, r) in runs.iter().enumerate().filter(|(_, r)| !r.params.vertical()) {
         for at_end in [false, true] {
             let p = r.end(at_end);
             if joints.iter().any(|j| j.contains(&(k, at_end))) {
@@ -963,11 +980,14 @@ impl crate::Drawing {
                 c[usize::from(*at_end)] = false;
             }
         }
-        let joints: Vec<[(usize, bool); 2]> =
-            all_joints.iter().copied().filter(|j| j.iter().all(|(k, _)| runs.get(*k).is_some_and(|r| !r.params.flexible))).collect();
+        let joints: Vec<[(usize, bool); 2]> = all_joints
+            .iter()
+            .copied()
+            .filter(|j| j.iter().all(|(k, _)| runs.get(*k).is_some_and(|r| !r.params.flexible && !r.params.is_vertical())))
+            .collect();
         let next = plan_elbows(&runs, &joints);
         let reducers = reducers(&runs, &all_joints, &next, &ports, tol);
-        let steps = steps(&runs, &all_joints, &next, units.mm_per_unit);
+        let steps = steps(&runs, &all_joints, &next, units.mm_per_unit, &super::run_heights::from_their_connection(self));
         let reducer_of: Vec<Option<DuctReducer>> = (0..runs.len()).map(|k| reducers.get(k).copied().flatten()).collect();
         let pieces = carry_pieces(&runs, &all_joints, &next, &reducer_of, &units_at, units.mm_per_unit);
         let mut redrawn = 0;

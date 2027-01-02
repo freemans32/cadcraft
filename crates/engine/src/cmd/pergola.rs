@@ -89,6 +89,7 @@ fn run_pergolaedit(s: &mut Session, p: &Value) -> Result<Value> {
         change(CMD, p, &mut g)?;
         next.push((*h, g));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, g) in &next {
         d.regenerate_pergola(*h, g).map_err(doc_err)?;
@@ -123,9 +124,9 @@ impl PergolaAddM {
     fn finish(&self, s: &mut Session, far: Vec2) -> Result<Step> {
         let name = next_name(s, "PG", |e| pergola_of(e).is_some())?;
         let Some((g, at, rotation)) = self.placed(s, &name, far) else { return Ok(Step::Continue) };
-        let n = g.count();
         match add(s, &g, at, rotation) {
             Ok(_) => {
+                let n = g.count();
                 s.last_used.design.pergola = self.last.clone();
                 s.echo(format!("Pergola {name}: {:.1} m², {} posts, {} blades", n.area_m2, n.posts, n.blades));
                 Ok(Step::Done)
@@ -157,7 +158,10 @@ impl Interactive for PergolaAddM {
             if let Input::Text(t) | Input::Keyword(t) = &i {
                 match parse_number(t).filter(|v| (1800.0..=6000.0).contains(v)) {
                     Some(v) => self.last.height_mm = v,
-                    None => s.echo("Requires a height of 1800 to 6000 mm."),
+                    None => {
+                        s.echo("Requires a height of 1800 to 6000 mm.");
+                        return Ok(Step::Continue);
+                    }
                 }
             }
             self.asking_height = false;

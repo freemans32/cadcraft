@@ -1,7 +1,10 @@
 //! Photovoltaic fields in plan: PVADD draws a field of modules (on the pan of a roof when the point is on one), PVFILL fills a roof or a room with as many
 //! as fit, PVEDIT changes the ones already drawn.
 
-use cadcraft_doc::{Handle, HvacUnits, PV_MODULES, PvArrayParams, PvCheck, PvCheckOptions, PvString, device_of, PvCells, PvFrame, PvGlass, PvModule, PvSupport, pv_array_of, pv_model, roof_of, roof_plane_at, roof_plane_index};
+use cadcraft_doc::{
+    Handle, HvacUnits, PV_MODULES, PvArrayParams, PvCells, PvCheck, PvCheckOptions, PvFrame, PvGlass, PvModule, PvString, PvSupport, device_of,
+    pv_array_of, pv_model, roof_of, roof_plane_at, roof_plane_index,
+};
 use cadcraft_geom::{Vec2, point_in_polygon};
 use serde_json::{Value, json};
 
@@ -13,8 +16,31 @@ use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 const MAX_OBJECTS: usize = 10_000;
 
 const FIELD_KEYS: &[&str] = &[
-    "name", "module", "support", "portrait", "rows", "columns", "gap", "rowGap", "backToBack", "tilt", "facing", "azimuth", "elevation", "clearance", "rails", "ballast",
-    "latitude", "frame", "cells", "glass", "showLabel", "labelHeight", "removed", "microModules", "microPower",
+    "name",
+    "module",
+    "support",
+    "portrait",
+    "rows",
+    "columns",
+    "gap",
+    "rowGap",
+    "backToBack",
+    "tilt",
+    "facing",
+    "azimuth",
+    "elevation",
+    "clearance",
+    "rails",
+    "ballast",
+    "latitude",
+    "frame",
+    "cells",
+    "glass",
+    "showLabel",
+    "labelHeight",
+    "removed",
+    "microModules",
+    "microPower",
 ];
 
 macro_rules! field_doc {
@@ -88,7 +114,8 @@ fn run_pvtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let mut st = cadcraft_doc::TakeoffSettings::default();
         for (k, v) in map {
-            let price = v.as_f64().and_then(cadcraft_doc::usable_price).ok_or_else(|| bad(CMD, format!("the price of `{k}` is a number of euros")))?;
+            let price =
+                v.as_f64().and_then(cadcraft_doc::usable_price).ok_or_else(|| bad(CMD, format!("the price of `{k}` is a number of euros")))?;
             st.prices.insert(k.clone(), price);
         }
         t.costing = Some(t.priced(&st));
@@ -123,7 +150,10 @@ fn parse_word<T: Copy>(cmd: &str, p: &Value, key: &str, list: &[(&str, T)]) -> R
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(t)) => {
             let t = t.trim().to_ascii_lowercase().replace(['-', '_', ' '], "");
-            list.iter().find(|(w, _)| *w == t).map(|(_, v)| Some(*v)).ok_or_else(|| bad(cmd, format!("`{key}` is one of {}", list.iter().map(|x| x.0).collect::<Vec<_>>().join(", "))))
+            list.iter()
+                .find(|(w, _)| *w == t)
+                .map(|(_, v)| Some(*v))
+                .ok_or_else(|| bad(cmd, format!("`{key}` is one of {}", list.iter().map(|x| x.0).collect::<Vec<_>>().join(", "))))
         }
         Some(_) => Err(bad(cmd, format!("`{key}` is a word"))),
     }
@@ -169,7 +199,11 @@ fn site_defaults(s: &Session, p: &mut PvArrayParams) -> Result<()> {
 
 /// Puts the given options on `r`.
 fn apply(cmd: &str, p: &Value, r: &mut PvArrayParams) -> Result<()> {
-    reject_unknown_params(cmd, p, &[&["at", "roof", "handle", "handles", "inside", "points", "obstacles", "setback", "margin"][..], FIELD_KEYS].concat())?;
+    reject_unknown_params(
+        cmd,
+        p,
+        &[&["at", "roof", "handle", "handles", "inside", "points", "obstacles", "setback", "margin"][..], FIELD_KEYS].concat(),
+    )?;
     if let Some(n) = str_param(p, "name") {
         r.name = n.trim().to_string();
     }
@@ -203,7 +237,13 @@ fn apply(cmd: &str, p: &Value, r: &mut PvArrayParams) -> Result<()> {
     r.latitude_deg = number(cmd, p, "latitude")?.unwrap_or(r.latitude_deg);
     r.micro_modules = whole(cmd, p, "microModules")?.unwrap_or(r.micro_modules);
     r.micro_power_w = number(cmd, p, "microPower")?.unwrap_or(r.micro_power_w);
-    r.frame = parse_word(cmd, p, "frame", &[("black", PvFrame::Black), ("aluminium", PvFrame::Aluminium), ("aluminum", PvFrame::Aluminium), ("silver", PvFrame::Aluminium)])?.unwrap_or(r.frame);
+    r.frame = parse_word(
+        cmd,
+        p,
+        "frame",
+        &[("black", PvFrame::Black), ("aluminium", PvFrame::Aluminium), ("aluminum", PvFrame::Aluminium), ("silver", PvFrame::Aluminium)],
+    )?
+    .unwrap_or(r.frame);
     r.cells = parse_word(cmd, p, "cells", &[("black", PvCells::Black), ("blue", PvCells::Blue)])?.unwrap_or(r.cells);
     r.glass = parse_word(cmd, p, "glass", &[("backsheet", PvGlass::Backsheet), ("glassglass", PvGlass::GlassGlass)])?.unwrap_or(r.glass);
     r.show_label = flag(cmd, p, "showLabel")?.unwrap_or(r.show_label);
@@ -230,10 +270,13 @@ fn roof_under(s: &Session, at: Vec2) -> Option<(Handle, cadcraft_doc::RoofParams
     let d = s.doc().ok()?;
     let store = d.space(&s.space())?;
     store.iter().find_map(|e| {
-        let (r, ins) = (roof_of(e)?, match &e.kind {
-            cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
-            _ => return None,
-        });
+        let (r, ins) = (
+            roof_of(e)?,
+            match &e.kind {
+                cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
+                _ => return None,
+            },
+        );
         let local = at - ins;
         point_in_polygon(&r.eaves_outline(), local).then_some((e.handle, r, local))
     })
@@ -284,10 +327,13 @@ fn outline_to_fill(s: &Session, p: &Value) -> Result<(Vec<Vec2>, Option<Pan>)> {
     let click = p.get("at").and_then(point_value);
     if let Some(h) = super::curves::handle_param(p, "roof") {
         let e = s.doc()?.entity(h).ok_or_else(|| other("Cannot find that object."))?;
-        let (r, ins) = (roof_of(e).ok_or_else(|| other("`roof` is not a roof."))?, match &e.kind {
-            cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
-            _ => Vec2::ZERO,
-        });
+        let (r, ins) = (
+            roof_of(e).ok_or_else(|| other("`roof` is not a roof."))?,
+            match &e.kind {
+                cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
+                _ => Vec2::ZERO,
+            },
+        );
         let outline = r.outline.iter().map(|q| *q + ins).collect();
         let pan = click.map(|c| (r, c - ins, ins));
         return Ok((outline, pan));
@@ -378,6 +424,7 @@ fn run_pvedit(s: &mut Session, p: &Value) -> Result<Value> {
         apply(CMD, p, &mut r)?;
         next.push((*h, r));
     }
+    s.doc()?.check_redrawable(next.iter().map(|n| n.0)).map_err(doc_err)?;
     let d = s.doc_mut()?;
     for (h, r) in &next {
         d.regenerate_pv_array(*h, r).map_err(doc_err)?;
@@ -409,7 +456,11 @@ impl Interactive for PvAddM {
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         match i {
             Input::Point(q) => {
-                let r = if self.fill { run_pvfill(s, &json!({ "inside": [q.x, q.y], "at": [q.x, q.y] })) } else { run_pvadd(s, &json!({ "at": [q.x, q.y] })) };
+                let r = if self.fill {
+                    run_pvfill(s, &json!({ "inside": [q.x, q.y], "at": [q.x, q.y] }))
+                } else {
+                    run_pvadd(s, &json!({ "at": [q.x, q.y] }))
+                };
                 match r {
                     Ok(v) => {
                         s.echo(format!("Photovoltaic field: {} modules, {:.2} kWc", v["modules"], v["kwc"].as_f64().unwrap_or(0.0)));
@@ -576,8 +627,11 @@ fn run_pvstring(s: &mut Session, p: &Value) -> Result<Value> {
     f.validate().map_err(doc_err)?;
     s.doc_mut()?.regenerate_pv_array(h, &f).map_err(doc_err)?;
     s.doc_mut()?.refresh_single_lines();
-    let list: Vec<Value> =
-        f.strings.iter().map(|x| json!({ "name": x.name, "circuit": x.circuit(), "modules": x.modules.len(), "inverter": x.inverter, "mppt": x.mppt })).collect();
+    let list: Vec<Value> = f
+        .strings
+        .iter()
+        .map(|x| json!({ "name": x.name, "circuit": x.circuit(), "modules": x.modules.len(), "inverter": x.inverter, "mppt": x.mppt }))
+        .collect();
     Ok(json!({ "strings": list }))
 }
 
@@ -661,7 +715,8 @@ impl Interactive for PvStringM {
                 let list: Vec<Value> = self.modules.iter().map(|m| json!([m.0, m.1])).collect();
                 match run_pvstring(s, &json!({ "handle": h.hex(), "modules": list })) {
                     Ok(v) => {
-                        let last = v["strings"].as_array().and_then(|a| a.last()).map_or(String::new(), |x| x["name"].as_str().unwrap_or("").to_string());
+                        let last =
+                            v["strings"].as_array().and_then(|a| a.last()).map_or(String::new(), |x| x["name"].as_str().unwrap_or("").to_string());
                         s.echo(format!("String {last}: {} modules", self.modules.len()));
                         Ok(Step::Done)
                     }
