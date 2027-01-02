@@ -47,7 +47,8 @@ impl Scene {
             }
         }
         for p in &built.plates {
-            let (a, b) = (at(p.a), at(p.b));
+            // The thickness is set in the block, before its scale.
+            let (a, b) = (p.a / mm, p.b / mm);
             if a.dist(b) <= 1e-9 {
                 continue;
             }
@@ -58,7 +59,7 @@ impl Scene {
                 _ => made(&f.colour),
             };
             let face = |off: Vec2| {
-                let (a, b) = (a + off, b + off);
+                let (a, b) = (world(a + off), world(b + off));
                 [a.to3(u(p.low_mm[0])), b.to3(u(p.low_mm[1])), b.to3(u(p.high_mm[1])), a.to3(u(p.high_mm[0]))]
             };
             self.brush = brush;
@@ -121,7 +122,7 @@ impl Scene {
             // The outline runs along the foot and back along the top: `outline[i]` is under `outline[n - 1 - i]`.
             let n = p.outline.len();
             let colour = rgb(s.colour_of(p.part));
-            let place = |v: Vec3, off: Vec2| (world(Vec2::new(v.x, v.y) / mm) + off).to3(v.z / mm);
+            let place = |v: Vec3, off: Vec2| world(Vec2::new(v.x, v.y) / mm + off).to3(v.z / mm);
             for i in 1..n / 2 {
                 let (Some(&a), Some(&b), Some(&c), Some(&d)) = (p.outline.get(i - 1), p.outline.get(i), p.outline.get(n - 1 - i), p.outline.get(n - i)) else {
                     continue;
@@ -151,7 +152,8 @@ impl Scene {
                     }
                     continue;
                 }
-                let half = (to - from).perp() * (p.thick_mm / mm / 2.0 / len);
+                let along = (Vec2::new(b.x, b.y) - Vec2::new(a.x, a.y)) / mm;
+                let half = along.perp() * (p.thick_mm / mm / 2.0 / along.len().max(1e-9));
                 let face = |off: Vec2| [place(a, off), place(b, off), place(c, off), place(d, off)];
                 self.brush = grain(p.part);
                 self.solid_of(face(half * -1.0), face(half), colour, h);

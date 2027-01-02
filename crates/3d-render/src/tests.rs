@@ -1846,3 +1846,25 @@ fn a_raised_fence_is_raised_once() {
     };
     assert!((tall(1000.0) - tall(0.0) - 1000.0).abs() < 1.0);
 }
+
+/// A fence reference drawn twice as large has boards twice as thick, as its posts are twice as wide.
+#[test]
+fn a_scaled_fence_is_scaled_through_its_thickness() {
+    use cadcraft_doc::{FenceInfill, FenceParams, HvacUnits};
+    // The distances of the corners from the line of a fence along x.
+    let off_line = |scale: f64| {
+        let mut d = Drawing::new_metric();
+        let mut f = FenceParams::new("C1", vec![Vec2::ZERO, Vec2::new(6000.0, 0.0)], HvacUnits::of(&d));
+        f.infill = FenceInfill::Boards;
+        let h = d.add_fence(&Space::Model, Common::default(), f).unwrap();
+        d.modify_entity(h, |e| {
+            if let EntityKind::Insert(i) = &mut e.kind {
+                (i.scale.x, i.scale.y) = (scale, scale);
+            }
+        })
+        .unwrap();
+        Scene::of_model(&d).tris.iter().flat_map(|t| t.p).map(|p| p.y.abs()).collect::<Vec<_>>()
+    };
+    let plain = off_line(1.0);
+    assert!(off_line(2.0).iter().all(|y| plain.iter().any(|v| (y - 2.0 * v).abs() < 1e-6)));
+}
