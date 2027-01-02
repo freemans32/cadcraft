@@ -331,8 +331,11 @@ impl crate::Drawing {
                 })
                 .collect()
         };
+        // A run that slopes is cut at the height it has there.
+        let at_cut = p.end_level_mm.and_then(|_| p.altitude_along_mm(a.dist(cut)));
         let first = DuctParams {
             length: a.dist(cut),
+            end_level_mm: at_cut,
             gaps_mm: p.gaps_mm.iter().filter_map(|g| clip(g, 0.0, cut_mm)).collect(),
             covers: covers_in(0.0, cut_mm),
             jogs: jogs_in(0.0, cut_mm),
@@ -343,6 +346,7 @@ impl crate::Drawing {
             ..p.clone()
         };
         let second_params = DuctParams {
+            level_mm: at_cut.or(p.level_mm),
             gaps_mm: p.gaps_mm.iter().filter_map(|g| clip(g, cut_mm, cut_mm + rest_mm)).collect(),
             covers: covers_in(cut_mm, cut_mm + rest_mm),
             jogs: jogs_in(cut_mm, cut_mm + rest_mm),

@@ -417,6 +417,9 @@ pub struct PipeParams {
     /// The altitude of the run's underside, mm above the drawing's zero, when the user gave it.
     #[serde(default)]
     pub level_mm: Option<f64>,
+    /// The altitude of the underside at the far end, mm, for a run that goes up or down; level without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_level_mm: Option<f64>,
     /// The slope of a drain, %, written on it ("i=1 %").
     #[serde(default)]
     pub slope_pct: Option<f64>,
@@ -483,6 +486,7 @@ impl PipeParams {
             loss_pa_m: None,
             flow_forward: None,
             level_mm: None,
+            end_level_mm: None,
             slope_pct: None,
             network: String::new(),
             elbow: None,
@@ -533,6 +537,9 @@ impl PipeParams {
         }
         if self.level_mm.is_some_and(|l| !(l.is_finite() && l.abs() <= 1e6)) {
             return Err(invalid("The altitude of a pipe is not usable."));
+        }
+        if self.end_level_mm.is_some_and(|l| !(l.is_finite() && l.abs() <= 1e6) || self.level_mm.is_none()) {
+            return Err(invalid("A pipe that goes up or down needs the altitudes of its two ends."));
         }
         if self.slope_pct.is_some_and(|i| !(i.is_finite() && (0.0..=MAX_PIPE_SLOPE_PCT).contains(&i))) {
             return Err(invalid(format!("The slope of a drain is 0 to {MAX_PIPE_SLOPE_PCT} %.")));
@@ -675,9 +682,24 @@ impl PipeParams {
         network_layer(layer_of(self.service, self.leg), &self.network)
     }
 
-    /// Length in metres: its drawing and the extra it has.
+    /// The rise of the run from its start to its end, mm (negative when it falls); 0 for a level one.
+    pub fn rise_mm(&self) -> f64 {
+        super::duct::rise_between(self.level_mm, self.end_level_mm)
+    }
+
+    /// Whether the run goes straight up or down: it has hardly any length in plan, which then shows its section.
+    pub fn is_vertical(&self) -> bool {
+        super::duct::goes_upright(self.length * self.units.mm_per_unit, self.rise_mm())
+    }
+
+    /// The altitude of the underside at one end, mm.
+    pub fn altitude_at_mm(&self, at_end: bool) -> Option<f64> {
+        self.end_level_mm.filter(|_| at_end).or(self.level_mm)
+    }
+
+    /// Length in metres: its length in plan with its rise, and the extra it has.
     pub fn length_m(&self) -> f64 {
-        self.length * self.units.mm_per_unit / 1000.0 + self.extra_m
+        (self.length * self.units.mm_per_unit).hypot(self.rise_mm()) / 1000.0 + self.extra_m
     }
 
     /// The short code of the service written on the run.
@@ -725,7 +747,45 @@ impl PipeParams {
         if let Some(l) = self.level_mm {
             text.push_str(&format!(" Ai:{:.2}", l / 1000.0));
         }
+        if let (Some(e), true) = (self.end_level_mm, self.rise_mm().abs() > 0.5) {
+            text.push_str(&format!("→{:.2}", e / 1000.0));
+        }
         text
+    }
+
+    /// The section of a vertical run as seen from above: a circle for each tube, with a diagonal when it goes up from its start, two when it goes down.
+    fn vertical_pieces(&self, r: f64, flip_label: bool) -> Vec<HvacPiece> {
+        let coloured = |l: &'static str| super::subnetwork_layer(l, self.subnetwork_colour.as_deref());
+        let x = self.length / 2.0;
+        let mut tubes = self.tubes();
+        if tubes.is_empty() {
+            tubes.push((self.layer(), self.plan_width_mm()));
+        }
+        let (mut pieces, mut y) = (Vec::new(), -r);
+        for (tube, width) in tubes {
+            let (layer, half) = (coloured(tube), self.units.to_units(width) / 2.0);
+            let c = Vec2::new(x, y + half);
+            pieces.push(HvacPiece { layer, kind: EntityKind::Circle(crate::Circle { center: v3(c), radius: half }) });
+            for way in if self.rise_mm() < 0.0 { &[1.0, -1.0][..] } else { &[1.0][..] } {
+                let to = Vec2::new(half, way * half) * std::f64::consts::FRAC_1_SQRT_2;
+                pieces.push(HvacPiece { layer, kind: EntityKind::Line(Line { a: v3(c - to), b: v3(c + to) }) });
+            }
+            y += 2.0 * half + self.units.to_units(PAIR_GAP_MM);
+        }
+        if !self.hide_label {
+            pieces.push(self.label_piece(r, flip_label, coloured(self.layer())));
+        }
+        pieces
+    }
+
+    fn label_piece(&self, r: f64, flip_label: bool, layer: &'static str) -> HvacPiece {
+        let h = self.units.to_units(self.label_height_mm);
+        let up = if flip_label { -1.0 } else { 1.0 };
+        let mut kind = label(Vec2::new(self.length / 2.0, (r + 1.1 * h) * up), h, self.label_text());
+        if let EntityKind::Text(x) = &mut kind {
+            x.rotation = if flip_label { std::f64::consts::PI } else { 0.0 };
+        }
+        HvacPiece { layer, kind }
     }
 
     /// The run drawn to scale: its two sides, the band along its axis for the services that have one, a
@@ -734,6 +794,9 @@ impl PipeParams {
     pub fn generate(&self, flip_label: bool) -> Result<Vec<HvacPiece>> {
         self.validate()?;
         let r = self.units.to_units(self.plan_width_mm()) / 2.0;
+        if self.is_vertical() {
+            return Ok(self.vertical_pieces(r, flip_label));
+        }
         // A sub-network with its own colour: the run's pieces (and its tubes) take it, on their layers.
         let coloured = |l: &'static str| super::subnetwork_layer(l, self.subnetwork_colour.as_deref());
         let layer = coloured(self.layer());
@@ -798,14 +861,8 @@ impl PipeParams {
         if let Some(s) = self.supports {
             pieces.extend(s.pieces(super::HeldRun::Pipe, (x0, x1), self.plan_width_mm(), self.units));
         }
-        let h = self.units.to_units(self.label_height_mm);
-        let up = if flip_label { -1.0 } else { 1.0 };
-        let mut t = label(Vec2::new(self.length / 2.0, (r + 1.1 * h) * up), h, self.label_text());
-        if let EntityKind::Text(x) = &mut t {
-            x.rotation = if flip_label { std::f64::consts::PI } else { 0.0 };
-        }
         if !self.hide_label {
-            pieces.push(HvacPiece { layer, kind: t });
+            pieces.push(self.label_piece(r, flip_label, layer));
         }
         Ok(pieces)
     }
@@ -954,7 +1011,12 @@ impl crate::Drawing {
             return Ok(false);
         }
         let Some(EntityKind::Insert(i)) = self.entity(h).map(|e| e.kind.clone()) else { return Ok(false) };
-        let d = to - a.mid(b);
+        // A vertical run has one place in plan: whichever grip is taken, it goes as it is.
+        let (d, index) = match index {
+            0 if p.is_vertical() => (to - a, 1),
+            2 if p.is_vertical() => (to - b, 1),
+            _ => (to - a.mid(b), index),
+        };
         let (na, nb) = match index {
             0 => (to, b),
             1 => (a + d, b + d),
@@ -995,7 +1057,7 @@ impl crate::Drawing {
         let Some((p, a, b)) = self.pipe_ends(h) else { return Err(invalid("The object is not a pipe.")) };
         let len = a.dist(b);
         let (t0, t1) = (t - gap / 2.0, t + gap / 2.0);
-        if !(t.is_finite() && gap.is_finite() && gap >= 0.0 && len > 1e-9 && t0 > 1e-6 && t1 < len - 1e-6) {
+        if p.is_vertical() || !(t.is_finite() && gap.is_finite() && gap >= 0.0 && len > 1e-9 && t0 > 1e-6 && t1 < len - 1e-6) {
             return Ok(None);
         }
         let dir = (b - a) / len;
@@ -1003,9 +1065,12 @@ impl crate::Drawing {
         let space = crate::Space::Model;
         // What is typed for the generator stays at the source, for a device at the far end.
         let (first_loss, second_loss) = if p.source { (p.device_loss_kpa, None) } else { (None, p.device_loss_kpa) };
-        let second = PipeParams { source: false, device_loss_kpa: second_loss, ..p.clone() };
+        // Each part keeps the heights it had: the cut is at the height the run has there.
+        let height = |t: f64| p.end_level_mm.and(p.level_mm).map(|l| l + p.rise_mm() * t / len);
+        let first_end = height(t0);
+        let second = PipeParams { source: false, device_loss_kpa: second_loss, level_mm: height(t1).or(p.level_mm), ..p.clone() };
         let new = self.add_pipe(&space, common, second, a + dir * t1, b)?;
-        self.regenerate_pipe(h, &PipeParams { length: t0, load_kw: None, device_loss_kpa: first_loss, ..p })?;
+        self.regenerate_pipe(h, &PipeParams { length: t0, load_kw: None, device_loss_kpa: first_loss, end_level_mm: first_end, ..p })?;
         Ok(Some(new))
     }
 

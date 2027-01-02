@@ -493,13 +493,16 @@ impl Reader<'_> {
         let (dn, material) = self.pipe_size(service, (run.wide * mm * 10.0).round() / 10.0);
         let mut p = PipeParams::new(service, dn, HvacUnits::of(&self.d));
         let [a, b] = run.ends;
-        let low = a[2].min(b[2]) - floor - run.tall / 2.0;
+        let height = |z: f64| ((z - floor - run.tall / 2.0) * mm * 10.0).round() / 10.0;
         (p.leg, p.material, p.imposed) = (leg, material, true);
-        p.level_mm = Some((low * mm * 10.0).round() / 10.0);
+        p.level_mm = Some(height(a[2].min(b[2])));
         let slope = 100.0 * (a[2] - b[2]).abs() / plan(a).dist(plan(b));
         if service.is_gravity_drain() && slope >= LEAST_SLOPE_PCT {
             p.slope_pct = Some((slope * 100.0).round() / 100.0);
             p.flow_forward = Some(b[2] < a[2]);
+        } else if (a[2] - b[2]).abs() * mm > 1.0 {
+            // A millimetre is how a level pipe is modelled, not a slope.
+            (p.level_mm, p.end_level_mm) = (Some(height(a[2])), Some(height(b[2])));
         }
         let common = self.common("0", self.on.get(&id).copied());
         self.d.add_pipe(&Space::Model, common, p, plan(a) * mm, plan(b) * mm).ok()

@@ -2,9 +2,10 @@
 //! network of a service (and, for water, of a leg) starts at a run marked as its source; the loads typed at the free
 //! ends are added up towards it; the flow follows from the load, and the size from the flow.
 
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Vec2, Vec3};
 use cadcraft_hvac::{
-    Air, DrainUse, FittingCoefficients, GasLimits, GasLine, Glycol, PipeCriteria, PipeGoverning, SupplyTube, Water, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe,
+    Air, DrainUse, FittingCoefficients, GasLimits, GasLine, Glycol, PipeCriteria, PipeGoverning, SupplyTube, Water, WaterTemperature,
+    check_water_pipe, size_condensate_drain, size_water_pipe,
 };
 
 mod gas;
@@ -12,7 +13,7 @@ mod plumbing;
 
 pub use plumbing::PlumbingLoad;
 
-use super::pipe_fittings::{PipeFittingKind, STRAIGHT_DEG, bend_deg, elbow_kind};
+use super::pipe_fittings::{PipeFittingKind, STRAIGHT_DEG, bend_deg, elbow_kind, way3};
 use super::pipe_riser::in_shaft;
 use super::{PipeLeg, PipeParams, PipeRiserParams, PipeService, ahu_of, equipment_of, invalid, part_of, same_network};
 use crate::{EntityKind, Handle, Result, storey_key};
@@ -324,7 +325,8 @@ impl crate::Drawing {
         }
         let mut warnings = Vec::new();
         if unsized_loops > 0 {
-            warnings.push("the return loop of the hot water is not sized: its flow follows from the heat its pipes lose, not from the fixtures".into());
+            warnings
+                .push("the return loop of the hot water is not sized: its flow follows from the heat its pipes lose, not from the fixtures".into());
         }
         for (r, t) in runs.iter().zip(&taken) {
             if !t && here(r.handle) {
@@ -356,6 +358,9 @@ fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip], r
     while let Some(n) = nodes.get(next) {
         let Some(cur) = runs.get(n.run) else { break };
         let to = if n.at_start { cur.b } else { cur.a };
+        // The foot and the head of a vertical pipe are at one place in plan: a pipe joins the end whose altitude is nearest to its own.
+        let here = cur.params.altitude_at_mm(n.at_start);
+        let off = |z: Option<f64>| here.zip(z).map(|(h, z)| (h - z).abs());
         let mut found = Vec::new();
         for (j, other) in runs.iter().enumerate() {
             if taken.get(j).copied().unwrap_or(true) || group(&other.params) != wanted {
@@ -382,7 +387,13 @@ fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip], r
             };
             let on_the_way =
                 |end: Vec2| wanted.0.is_plumbing() && other.storey == cur.storey && off_axis(end, cur.a, cur.b).is_some_and(|d| d <= tol);
-            if let Some(via) = meets(other.a) {
+            if !other.params.is_vertical() && nearer_to_a_vertical(runs, cur, (to, here), other, tol) {
+                continue;
+            }
+            let head_first = other.params.is_vertical() && off(other.params.altitude_at_mm(true)) < off(other.params.altitude_at_mm(false));
+            if let (true, Some(via)) = (head_first, meets(other.b)) {
+                found.push((j, false, via, false));
+            } else if let Some(via) = meets(other.a) {
                 found.push((j, true, via, false));
             } else if let Some(via) = meets(other.b) {
                 found.push((j, false, via, false));
@@ -406,6 +417,15 @@ fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip], r
     nodes
 }
 
+/// Whether the end of `other` at `to`, where the run `cur` leaves at altitude `here`, is the business of a vertical pipe of its network that stands there:
+/// one of whose ends is at an altitude nearer to its own.
+fn nearer_to_a_vertical(runs: &[Run], cur: &Run, (to, here): (Vec2, Option<f64>), other: &Run, tol: f64) -> bool {
+    let (Some(mine), Some(z)) = (here, other.params.altitude_at_mm(other.b.dist(to) < other.a.dist(to))) else { return false };
+    let at_hand = |r: &&Run| r.params.is_vertical() && r.storey == cur.storey && r.a.near(to, tol) && group(&r.params) == group(&other.params);
+    let nearer = |l: f64| (l - z).abs() + 1.0 < (mine - z).abs();
+    runs.iter().filter(at_hand).any(|r| [false, true].into_iter().filter_map(|e| r.params.altitude_at_mm(e)).any(nearer))
+}
+
 /// How far `p` is from the axis of the run from `a` to `b`, when it is beside it.
 fn off_axis(p: Vec2, a: Vec2, b: Vec2) -> Option<f64> {
     let along = (b - a).normalized();
@@ -414,10 +434,10 @@ fn off_axis(p: Vec2, a: Vec2, b: Vec2) -> Option<f64> {
 }
 
 /// The unit vector along which node `n` is run through, away from the source.
-fn way(runs: &[Run], n: &Node) -> Option<Vec2> {
+fn way(runs: &[Run], n: &Node) -> Option<Vec3> {
     let r = runs.get(n.run)?;
-    let d = (r.b - r.a).normalized();
-    (d != Vec2::ZERO).then_some(if n.at_start { d } else { d * -1.0 })
+    let d = way3(&r.params, r.a, r.b);
+    (d != Vec3::ZERO).then_some(if n.at_start { d } else { -d })
 }
 
 /// The fitting node `n` is entered through and its ζ: a tee when the pipe before it feeds several, once for each way through it; else an
@@ -455,7 +475,13 @@ impl Carried {
     }
 
     /// The flow of `load`, m³/h, and the pipe for it: the one of size `imposed`, else the smallest within the criteria.
-    fn size(&self, load: f64, imposed: Option<f64>, criteria: &PipeCriteria, sizing: &PipeSizingParams) -> cadcraft_hvac::Result<(f64, cadcraft_hvac::PipeSizing)> {
+    fn size(
+        &self,
+        load: f64,
+        imposed: Option<f64>,
+        criteria: &PipeCriteria,
+        sizing: &PipeSizingParams,
+    ) -> cadcraft_hvac::Result<(f64, cadcraft_hvac::PipeSizing)> {
         match self {
             Carried::Water(water, dt) => {
                 let flow = water.flow_m3h(load, *dt)?;
@@ -538,7 +564,8 @@ fn size_tree(
     }
     // One fluid runs through the whole network: that of the run nearest its source that says it, else of the other leg (a return drawn after
     // the glycol was given), which has the same name.
-    let same_name = |r: &&Run| !r.params.network.is_empty() && r.params.service == service && same_network(&r.params.network, &root_run.params.network);
+    let same_name =
+        |r: &&Run| !r.params.network.is_empty() && r.params.service == service && same_network(&r.params.network, &root_run.params.network);
     let glycol = nodes
         .iter()
         .filter_map(|n| runs.get(n.run))
@@ -619,7 +646,21 @@ fn size_tree(
     let (worst, (total_loss_kpa, total_fitting_loss_kpa)) =
         path.iter().enumerate().fold((0, (0.0, 0.0)), |m, (i, v)| if v.0 > m.1.0 { (i, *v) } else { m });
     let critical = results.get(worst).map_or(root_run.handle, |x| x.handle);
-    Ok((PipeNetworkReport { service, leg, source: root_run.handle, total_load, total_loss_kpa, total_fitting_loss_kpa, critical, glycol, runs: results, warnings }, changed))
+    Ok((
+        PipeNetworkReport {
+            service,
+            leg,
+            source: root_run.handle,
+            total_load,
+            total_loss_kpa,
+            total_fitting_loss_kpa,
+            critical,
+            glycol,
+            runs: results,
+            warnings,
+        },
+        changed,
+    ))
 }
 
 /// How far the end of a tube may be from the body of a refrigerant branch part and still be on it, mm.
@@ -781,7 +822,12 @@ impl crate::Drawing {
 }
 
 /// The flow and the size of a riser line that carries `load` (kW; l/h for a drain); none for refrigerant and for a line that carries nothing.
-fn size_line(line: &super::RiserLine, load: f64, glycol: Option<Glycol>, sizing: &PipeSizingParams) -> Result<Option<(f64, cadcraft_hvac::PipeSizing)>> {
+fn size_line(
+    line: &super::RiserLine,
+    load: f64,
+    glycol: Option<Glycol>,
+    sizing: &PipeSizingParams,
+) -> Result<Option<(f64, cadcraft_hvac::PipeSizing)>> {
     // A gas is sized for what it loses up to its last end, which one floor does not know.
     if load <= 0.0 || line.service.is_refrigerant() || line.service.is_gas() {
         return Ok(None);

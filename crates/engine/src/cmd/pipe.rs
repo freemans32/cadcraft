@@ -8,6 +8,7 @@ use cadcraft_hvac::{DrainUse, GasLimits, Glycol, GlycolKind, PipeMaterial, Suppl
 use serde_json::{Value, json};
 
 use super::scope::Scope;
+use super::slant::{Laid, Slant, SlantAsk};
 use super::{CommandSpec, bad, str_param};
 
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{points (2 or more; one pipe per segment), service?: chilledWater|hotWater|changeOver|condensate|refrigerantLiquid|refrigerantGas|refrigerantPair (the liquid and the gas lines drawn as one run)|refrigerantTriple (heat recovery: liquid, suction gas and high/low-pressure gas drawn as one run)|wasteWater (EU)|soilWater (EV)|rainWater (EP)|coldWater (EF)|domesticHotWater (ECS)|hotWaterLoop (its return loop; the plumbing sizes are the tube's outer diameter, mm)|naturalGas (GN)|propane (GP)|compressedAir (AC), slope? (% of a drain, written on it), \
                  leg?: supply|return (the water networks), material?: steel|copper|multilayer|stainlessPress|zincPress (heating, chilled and change-over water; gas and compressed air in steel or copper; default steel), dn? (mm: the nominal diameter of a steel pipe, the outer diameter of a copper or multilayer tube; a refrigerant tube takes its outer diameter in mm or in inches, \"3/8\", \"1 1/8\"; for a pair, the liquid tube), gas? (the gas tube of a link, as dn; for a heat-recovery link, the suction gas), hpGas? (the high/low-pressure gas tube of a heat-recovery link), \
-                 insulation? (mm), preInsulated? (a refrigerant line in pre-insulated coils, tubes up to 7/8\": nothing lagged on top), altitude? (m, the underside), load? (kW at the free end: the heat input of the appliance for a gas; l/h for a condensate drain, m³/h of free air for compressed air), source? (true: the run starts at the source of its network), \
+                 insulation? (mm), preInsulated? (a refrigerant line in pre-insulated coils, tubes up to 7/8\": nothing lagged on top), altitude? (m, the underside), rise? (m, negative: down: a last length that goes up or down from the last point and `altitude`; one point is enough then), steepness? (its angle with the horizontal, 10 to 80 degrees, or 90: straight up or down, the default), angle? (degrees: the way it goes in plan; default: on from the run before), load? (kW at the free end: the heat input of the appliance for a gas; l/h for a condensate drain, m³/h of free air for compressed air), source? (true: the run starts at the source of its network), \
                  labelHeight? (mm), network? (a name: the pipes are on that network; one connected to a named network takes its name by itself)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(PipeAddM::new(s)))),
@@ -44,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{allLevels? (true: the whole building; default: the current level when there is one)} → {fittings: [{kind, name, at: [x, y], service, leg, size, pipes: [handle]}], counts: {name: n}}: the elbows, tees, crosses, reducers and crossovers read from where the pipes meet and cross",
         ),
         CommandSpec::new("pipeedit", "Edit Pipe", run_pipeedit).params(
-            "{handle | handles, service?, leg?, material? (steel|copper|multilayer|stainlessPress|zincPress: the pipe takes the size of the same bore, unless dn is given), dn? (mm, inches for a refrigerant tube, or auto: sizing chooses the size), gas? (mm or inches: the gas tube of a link), hpGas? (the high/low-pressure gas tube of a heat-recovery link), insulation? (mm), altitude? (m or null), load? (kW, l/h for a condensate drain, or null), \
+            "{handle | handles, service?, leg?, material? (steel|copper|multilayer|stainlessPress|zincPress: the pipe takes the size of the same bore, unless dn is given), dn? (mm, inches for a refrigerant tube, or auto: sizing chooses the size), gas? (mm or inches: the gas tube of a link), hpGas? (the high/low-pressure gas tube of a heat-recovery link), insulation? (mm), altitude? (m or null), endAltitude? (m, the altitude of the far end of a pipe that goes up or down, or null: level), load? (kW, l/h for a condensate drain, or null), \
              source? (true or false), network? (a name: it is the name of the whole network of each pipe), slope? (% of a drain, or null), deviceLoss? (kPa: what the device at the free end loses, or the generator on the run that starts at the source; or null), glycol? ({kind: propylene|ethylene, percent: 0 to 60 by mass}, or null: plain water; for the whole network of each pipe), label? (false: the label is not drawn), extra? (m: the run is longer than drawn by this, rises and drops, 0 to 1000), subnetwork? (a name for the runs given, \"\" to take them out: listed with its length in the take-off), subnetworkColour? (#rrggbb for every run of the sub-network, or null: the network's colour)} → {changed}",
         ),
     ]
@@ -177,13 +178,13 @@ fn leg_param(cmd: &str, p: &Value) -> Result<Option<PipeLeg>> {
 }
 
 /// The altitude of the underside in millimetres from a value in metres: absent keeps, null clears.
-fn altitude_param(cmd: &str, p: &Value) -> Result<Option<Option<f64>>> {
-    match p.get("altitude") {
+fn altitude_param(cmd: &str, p: &Value, key: &str) -> Result<Option<Option<f64>>> {
+    match p.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
-        Some(v) => {
-            Ok(Some(Some(v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(cmd, "`altitude` must be a number of metres or null"))? * 1000.0)))
-        }
+        Some(v) => Ok(Some(Some(
+            v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(cmd, format!("`{key}` must be a number of metres or null")))? * 1000.0,
+        ))),
     }
 }
 
@@ -243,7 +244,10 @@ fn run_pipeadd(s: &mut Session, p: &Value) -> Result<Value> {
 /// PIPEADD without the names of the networks: a conversion spreads them once, after its last pipe.
 pub(super) fn pipeadd_unnamed(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "pipeadd";
-    let pts = super::points_param(p, "points").filter(|v| v.len() >= 2).ok_or_else(|| bad(CMD, "`points` (two or more [x, y]) is required"))?;
+    let least = if p.get("rise").is_some_and(|v| !v.is_null()) { 1 } else { 2 };
+    let pts = super::points_param(p, "points")
+        .filter(|v| v.len() >= least)
+        .ok_or_else(|| bad(CMD, "`points` (two or more [x, y], or one with `rise`) is required"))?;
     if pts.len() > MAX_PIPE_POINTS {
         return Err(bad(CMD, format!("at most {MAX_PIPE_POINTS} points")));
     }
@@ -254,7 +258,16 @@ pub(super) fn pipeadd_unnamed(s: &mut Session, p: &Value) -> Result<Value> {
             handles.push(add_run(s, &params, *a, *b)?.hex());
         }
     }
+    let slant = Slant::read(CMD, p, "steepness", params.level_mm.unwrap_or(0.0), &pts)?;
+    if let (Some((slant, dir)), Some(at)) = (slant, pts.last().copied()) {
+        handles.push(add_run(s, &slanted(&slant, &params), at, slant.end(params.units, at, dir))?.hex());
+    }
     Ok(json!({ "handles": handles }))
+}
+
+/// The run `p`, going up or down so: the slope of a drain is for its level lengths.
+fn slanted(slant: &Slant, p: &PipeParams) -> PipeParams {
+    PipeParams { level_mm: Some(slant.low_mm), end_level_mm: Some(slant.high_mm()), slope_pct: None, ..p.clone() }
 }
 
 /// The pipe the parameters of PIPEADD describe.
@@ -270,7 +283,7 @@ pub(super) fn pipeadd_params(s: &Session, p: &Value) -> Result<PipeParams> {
     last.gas2_mm = p.get("hpGas").filter(|v| !v.is_null()).map(|v| size_value(CMD, "hpGas", v, true)).transpose()?;
     last.insulation_mm = number(CMD, p, "insulation", 0.0)?.unwrap_or(0.0);
     let mut params = pipe_params(s, &last, number(CMD, p, "labelHeight", 1.0)?.unwrap_or(100.0))?;
-    if let Some(a) = altitude_param(CMD, p)? {
+    if let Some(a) = altitude_param(CMD, p, "altitude")? {
         params.level_mm = a;
     }
     params.pre_insulated = flag(CMD, p, "preInsulated")?.unwrap_or(false);
@@ -307,7 +320,8 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
     let gas: Option<f64> = p.get("gas").filter(|v| !v.is_null()).map(|v| size_value(CMD, "gas", v, true)).transpose()?;
     let hp_gas: Option<f64> = p.get("hpGas").filter(|v| !v.is_null()).map(|v| size_value(CMD, "hpGas", v, true)).transpose()?;
     let insulation = number(CMD, p, "insulation", 0.0)?;
-    let altitude = altitude_param(CMD, p)?;
+    let altitude = altitude_param(CMD, p, "altitude")?;
+    let end_altitude = altitude_param(CMD, p, "endAltitude")?;
     // Null clears the slope.
     let slope: Option<Option<f64>> = match p.get("slope") {
         None => None,
@@ -373,6 +387,9 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(a) = altitude {
             pp.level_mm = a;
+        }
+        if let Some(e) = end_altitude {
+            pp.end_level_mm = e;
         }
         if let Some(l) = load {
             pp.load_kw = l;
@@ -595,18 +612,32 @@ enum PipeAsk {
     Gas,
     HpGas,
     Insulation,
+    /// A length that goes up or down.
+    Slant(SlantAsk),
 }
 
 struct PipeAddM {
     last: PipeLastUsed,
     pts: Vec<Vec2>,
     handles: Vec<Handle>,
+    /// The altitude of the next pipe, when it has one, and what it was before each pipe laid (for Undo).
+    low: Option<f64>,
+    lows: Vec<Option<f64>>,
+    slant: Slant,
     ask: PipeAsk,
 }
 
 impl PipeAddM {
     fn new(s: &Session) -> Self {
-        PipeAddM { last: s.last_used.pipe.clone(), pts: Vec::new(), handles: Vec::new(), ask: PipeAsk::Point }
+        PipeAddM {
+            last: s.last_used.pipe.clone(),
+            pts: Vec::new(),
+            handles: Vec::new(),
+            low: None,
+            lows: Vec::new(),
+            slant: Slant::default(),
+            ask: PipeAsk::Point,
+        }
     }
     /// The diameter as the prompt shows it: the one typed, the refrigerant default of the Options, or Auto.
     fn shown_dn(&self) -> String {
@@ -638,28 +669,93 @@ impl PipeAddM {
         if self.last.service.is_refrigerant() { cadcraft_doc::refrigerant_size_label(mm) } else { format!("{mm}") }
     }
     fn params(&self, s: &Session) -> Result<PipeParams> {
-        pipe_params(s, &self.last, 100.0)
+        Ok(PipeParams { level_mm: self.low, ..pipe_params(s, &self.last, 100.0)? })
+    }
+    /// The end of a pipe of this service at `at` in the drawing.
+    fn end_at(&self, s: &Session, at: Vec2) -> Option<super::slant::Found> {
+        let (service, leg) = (self.last.service, self.last.leg);
+        super::slant::end_at(s, at, |d, h| {
+            d.pipe_ends(h).filter(|(p, ..)| p.service == service && (!service.has_legs() || p.leg == leg)).map(|(p, a, b)| Laid {
+                upright: p.is_vertical(),
+                levels: [p.altitude_at_mm(false), p.altitude_at_mm(true)],
+                ends: [a, b],
+            })
+        })
+    }
+    /// Lays `params` from the last point to `b`; the next pipe starts there, at altitude `low`.
+    fn lay(&mut self, s: &mut Session, params: &PipeParams, b: Vec2, low: Option<f64>) -> Result<()> {
+        let Some(a) = self.pts.last().copied() else { return Ok(()) };
+        let h = add_run(s, params, a, b)?;
+        // A pipe drawn on a named network takes its name.
+        super::network::propagate(s);
+        self.handles.push(h);
+        self.pts.push(b);
+        self.lows.push(std::mem::replace(&mut self.low, low));
+        s.last_used.pipe = self.last.clone();
+        s.last_point = b;
+        Ok(())
+    }
+    /// The way the last pipe goes, or the one the first point is on.
+    fn way(&self, s: &Session) -> Option<Vec2> {
+        match self.pts[..] {
+            [.., a, b] => Some((b - a).normalized()),
+            [a] => self.end_at(s, a).map(|e| e.out),
+            [] => None,
+        }
+    }
+    /// Lays the length that goes up or down, towards `dir` in plan.
+    fn go_up(&mut self, s: &mut Session, dir: Vec2) -> Result<()> {
+        let Some(at) = self.pts.last().copied() else { return Ok(()) };
+        let (slant, params) = (self.slant, self.params(s)?);
+        // The pipes before it with no altitude of their own are at the one it starts from.
+        for h in &self.handles {
+            if let Some((mut p, ..)) = s.doc()?.pipe_ends(*h).filter(|d| d.0.level_mm.is_none()) {
+                p.level_mm = Some(slant.low_mm);
+                s.doc_mut()?.regenerate_pipe(*h, &p).map_err(doc_err)?;
+            }
+        }
+        self.low = self.low.or(Some(slant.low_mm));
+        self.lows.iter_mut().for_each(|l| *l = l.or(self.low));
+        self.lay(s, &slanted(&slant, &params), slant.end(params.units, at, dir), Some(slant.high_mm()))?;
+        slant.tell(s);
+        Ok(())
+    }
+    /// The answers about a length that goes up or down.
+    fn slant_answer(&mut self, s: &mut Session, ask: SlantAsk, i: &Input) -> Result<()> {
+        if ask != SlantAsk::Way {
+            let text = if let Input::Text(t) | Input::Keyword(t) = i { Some(t.as_str()) } else { None };
+            let next = self.slant.answer(s, ask, text);
+            self.ask = PipeAsk::Slant(next);
+            // Straight up from a pipe: there is no way to choose.
+            if next != SlantAsk::Way || !self.slant.upright() {
+                return Ok(());
+            }
+        }
+        self.ask = PipeAsk::Point;
+        let at = self.pts.last().copied();
+        let clicked = if let (Input::Point(p), Some(at)) = (i, at) { Some((*p - at).normalized()).filter(|d| *d != Vec2::ZERO) } else { None };
+        let way = clicked.or_else(|| self.way(s)).unwrap_or(Vec2::X);
+        if let Err(e) = self.go_up(s, way) {
+            s.echo(e.to_string());
+        }
+        Ok(())
     }
     fn point(&mut self, s: &mut Session, p: Vec2) -> Result<Step> {
         if let Some(last) = self.pts.last().copied() {
             if last.near(p, 1e-9) {
                 return Ok(Step::Continue);
             }
-            match self.params(s).and_then(|params| add_run(s, &params, last, p)) {
-                Ok(h) => {
-                    // A pipe drawn on a named network takes its name.
-                    super::network::propagate(s);
-                    self.handles.push(h);
-                    s.last_used.pipe = self.last.clone();
-                }
-                Err(e) => {
-                    s.echo(e.to_string());
-                    return Ok(Step::Continue);
-                }
+            if let Err(e) = self.params(s).and_then(|params| self.lay(s, &params, p, self.low)) {
+                s.echo(e.to_string());
             }
+            return Ok(Step::Continue);
         }
-        self.pts.push(p);
-        s.last_point = p;
+        // On a vertical pipe: the run goes on from its free end, at the altitude it has there.
+        let head = self.end_at(s, p).and_then(|e| e.head.map(|q| (q, e.level)));
+        let (at, low) = head.unwrap_or((p, None));
+        self.low = low;
+        self.pts.push(at);
+        s.last_point = at;
         Ok(Step::Continue)
     }
     fn keyword(&mut self, s: &mut Session, k: &str) -> Result<Step> {
@@ -670,11 +766,17 @@ impl PipeAddM {
             "Gas" if self.last.service.has_gas_tube() => self.ask = PipeAsk::Gas,
             "HPgas" if self.last.service == PipeService::RefrigerantTriple => self.ask = PipeAsk::HpGas,
             "Insulation" => self.ask = PipeAsk::Insulation,
+            "Vertical" if !self.pts.is_empty() => {
+                let there = self.pts.last().and_then(|at| self.end_at(s, *at)).and_then(|e| e.level);
+                self.slant.low_mm = self.low.or(there).unwrap_or(0.0);
+                self.ask = PipeAsk::Slant(if self.low.is_some() { SlantAsk::Height } else { SlantAsk::Low });
+            }
             "Undo" => {
                 if self.pts.len() >= 2
                     && let Some(h) = self.handles.pop()
                 {
                     s.doc_mut()?.remove_entity(h);
+                    self.low = self.lows.pop().flatten();
                 }
                 self.pts.pop();
             }
@@ -683,6 +785,10 @@ impl PipeAddM {
         Ok(Step::Continue)
     }
     fn option(&mut self, s: &mut Session, i: &Input) -> Result<Step> {
+        if let PipeAsk::Slant(ask) = self.ask {
+            self.slant_answer(s, ask, i)?;
+            return Ok(Step::Continue);
+        }
         let text = match i {
             Input::Text(t) | Input::Keyword(t) => Some(t.trim().to_string()),
             _ => None,
@@ -757,13 +863,14 @@ impl Interactive for PipeAddM {
             PipeAsk::HpGas => Prompt::new("Enter high/low-pressure gas tube diameter (inches, e.g. 3/4, or mm)", Accept::TEXT)
                 .default(self.size_text(self.last.gas2_mm.unwrap_or(19.05))),
             PipeAsk::Insulation => Prompt::new("Enter insulation thickness (mm)", Accept::NUMBER).default(format!("{}", self.last.insulation_mm)),
+            PipeAsk::Slant(ask) => self.slant.prompt(ask, self.pts.last().copied()),
             PipeAsk::Point => match self.pts.last().copied() {
                 None => Prompt::new("Specify start point of pipe", Accept::POINT).kw(match self.last.service {
                     PipeService::RefrigerantPair => &["Service", "Leg", "Liquid", "Gas", "Insulation"][..],
                     PipeService::RefrigerantTriple => &["Service", "Leg", "Liquid", "Gas", "HPgas", "Insulation"][..],
                     _ => &["Service", "Leg", "Diameter", "Insulation"][..],
                 }),
-                last => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(last),
+                last => Prompt::new("Specify next point", Accept::POINT).kw(&["Vertical", "Undo"]).base_opt(last),
             },
         }
     }
@@ -783,10 +890,16 @@ impl Interactive for PipeAddM {
     }
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
         // The run under way, as wide as it will be.
-        let (PipeAsk::Point, Some(last), Ok(p)) = (self.ask, self.pts.last().copied(), self.params(s)) else { return Vec::new() };
+        let (Some(last), Ok(p)) = (self.pts.last().copied(), self.params(s)) else { return Vec::new() };
         if last.near(c, 1e-9) {
             return Vec::new();
         }
+        let (p, c) = match self.ask {
+            PipeAsk::Point => (p, c),
+            // The length that goes up or down, towards the cursor.
+            PipeAsk::Slant(SlantAsk::Way) => (slanted(&self.slant, &p), self.slant.end(p.units, last, (c - last).normalized())),
+            _ => return Vec::new(),
+        };
         let p = PipeParams { length: last.dist(c), ..p };
         let rotation = (c - last).angle();
         p.generate(false).map(|pieces| cadcraft_doc::preview_entities(pieces, last, rotation)).unwrap_or_default()

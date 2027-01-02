@@ -1,7 +1,8 @@
 //! PIPEADD draws pipe runs of a service one segment at a time; PIPEEDIT changes them.
 
-use cadcraft_doc::{Drawing, Handle, PipeLeg, PipeParams, PipeService, pipe_of};
+use cadcraft_doc::{Drawing, EntityKind, Handle, PipeLeg, PipeParams, PipeService, pipe_of};
 use cadcraft_engine::Session;
+use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -450,4 +451,91 @@ fn a_heating_network_in_copper_or_multilayer_takes_the_tubes_of_its_table() {
     s.execute("pipeedit", &json!({"handle": steel, "service": "condensate"})).unwrap();
     assert!(of(&s, &steel).material.is_steel());
     assert!(s.execute("pipeadd", &json!({"points": [[0, 0], [1, 0]], "material": "wood"})).is_err());
+}
+
+/// Types the lines of a command one after the other.
+fn typed(s: &mut Session, lines: &[&str]) {
+    for t in lines {
+        s.cmdline(t).unwrap();
+    }
+}
+
+fn laid(s: &Session) -> Vec<(cadcraft_doc::PipeParams, Vec2, Vec2)> {
+    let d = s.doc().unwrap();
+    d.model.iter().filter_map(|e| d.pipe_ends(e.handle)).collect()
+}
+
+#[test]
+fn a_pipe_goes_up_from_the_floor_slopes_and_undo_gives_back_the_height() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    typed(&mut s, &["pipeadd", "0,0", "Vertical", "0.5", "2", "90", "3000,0", "Vertical", "-1", "45", "3000,9000", "3000,5000"]);
+    let runs = laid(&s);
+    let [(up, _, top), (flat, a, b), (slope, _, low), (last, c, _)] = &runs[..] else { panic!("{}", runs.len()) };
+    assert!(up.is_vertical() && up.altitude_at_mm(true) == Some(2500.0) && (up.length_m() - 2.0).abs() < 0.01);
+    assert!(a.near(*top, 1e-6) && flat.level_mm == Some(2500.0) && flat.end_level_mm.is_none());
+    assert!((b.dist(*low) - 1000.0).abs() < 1e-6 && low.y > b.y && slope.rise_mm() == -1000.0);
+    assert!(c.near(*low, 1e-6) && last.level_mm == Some(1500.0));
+    // Undo the last two: the next pipe is again at the height of the level one.
+    typed(&mut s, &["u", "u", "6000,0", "", "pipeadd", "0,0", "0,4000", ""]);
+    let runs = laid(&s);
+    assert_eq!(runs[2].0.level_mm, Some(2500.0));
+    // One begun on the vertical pipe goes on from its foot: nothing else is there, the head is taken.
+    assert!(runs[3].1.near(runs[0].1, 1e-6) && runs[3].0.level_mm == Some(500.0));
+}
+
+#[test]
+fn sizing_goes_through_a_vertical_pipe_and_the_take_off_counts_its_length_and_elbows() {
+    for (steepness, kind, metres) in [(90, "Pipe elbow 90°", 3.0), (45, "Pipe elbow 45°", 3.0 * std::f64::consts::SQRT_2)] {
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+        let add = |s: &mut Session, p: Value| s.execute("pipeadd", &p).unwrap();
+        let base = json!({"points": [[0, 0], [5000, 0]], "service": "hotWater", "source": true, "altitude": 0.5, "rise": 3, "steepness": steepness});
+        add(&mut s, base);
+        for (h, src) in laid_handles(&s).into_iter().zip([true, false]) {
+            s.execute("pipeedit", &json!({"handle": h.hex(), "source": src})).unwrap();
+        }
+        let end = laid(&s)[1].2;
+        add(&mut s, json!({"points": [[end.x, end.y], [end.x + 4000.0, 0]], "service": "hotWater", "altitude": 3.5, "load": 20}));
+        let r = s.execute("pipesize", &json!({})).unwrap();
+        let net = &r["networks"][0];
+        // Each pipe is entered from the one before it: two bends between the three.
+        assert_eq!(net["runs"].as_array().unwrap().len(), 3, "{r}");
+        assert_eq!(net["runs"].as_array().unwrap().iter().filter(|x| !x["fitting"].is_null()).count(), 2, "{r}");
+        let f = s.execute("pipefittings", &json!({})).unwrap();
+        assert_eq!(f["counts"][kind], 2, "{f}");
+        let q = s.doc().unwrap().takeoff("").unwrap().pipes;
+        let length: f64 = q.iter().map(|q| q.length_m).sum();
+        assert!((length - 9.0 - metres).abs() < 0.05, "{length}");
+    }
+}
+
+fn laid_handles(s: &Session) -> Vec<Handle> {
+    let d = s.doc().unwrap();
+    d.model.iter().filter(|e| d.pipe_ends(e.handle).is_some()).map(|e| e.handle).collect()
+}
+
+#[test]
+fn a_vertical_pipe_shows_its_section_keeps_its_place_when_cut_and_stands_in_a_section() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    s.execute("pipeadd", &json!({"points": [[0, 0]], "service": "refrigerantPair", "rise": -2, "altitude": 2.5})).unwrap();
+    let h = laid_handles(&s)[0];
+    let (p, a, b) = laid(&s).remove(0);
+    // A circle for each of the two tubes, and no part is put in its line in plan.
+    let circles = p.generate(false).unwrap().iter().filter(|x| matches!(x.kind, EntityKind::Circle(_))).count();
+    assert_eq!(circles, 2);
+    let d = s.doc_mut().unwrap();
+    assert!(d.split_pipe(h, a.dist(b) / 2.0, 0.0).unwrap().is_none());
+    assert!(d.stretch_pipe_grip(h, 0, Vec2::new(500.0, 900.0)).unwrap());
+    assert!(laid(&s)[0].0.is_vertical() && laid(&s)[0].1.near(Vec2::new(500.0, 900.0), 1e-6));
+    // A sloping one cut in two keeps the heights it had.
+    s.execute("pipeadd", &json!({"points": [[0, 5000]], "rise": 2, "steepness": 45, "altitude": 1})).unwrap();
+    let h = laid_handles(&s)[1];
+    s.doc_mut().unwrap().split_pipe(h, 500.0, 100.0).unwrap().unwrap();
+    let runs = laid(&s);
+    assert_eq!((runs[1].0.end_level_mm, runs[2].0.level_mm, runs[2].0.end_level_mm), (Some(1450.0), Some(1550.0), Some(3000.0)));
+    for bad in [json!({"points": [[0, 0]]}), json!({"points": [[0, 0]], "rise": 0.01}), json!({"points": [[0, 0]], "rise": 2, "steepness": 5})] {
+        assert!(s.execute("pipeadd", &bad).is_err(), "{bad}");
+    }
 }

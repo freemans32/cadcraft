@@ -279,6 +279,20 @@ impl Step {
         self.sloped_solid((a, z), (b, z), round, rect)
     }
 
+    /// A run laid along x in the axes of its block, standing when it goes straight up or down.
+    fn laid_solid(&mut self, run: &LaidRun, round: Option<f64>, (wide, tall): (f64, f64)) -> Vec<usize> {
+        let to = Vec2::X * run.long;
+        if !run.upright {
+            return self.sloped_solid((Vec2::ZERO, run.z), (to, run.z + run.rise), round, (wide, tall)).into_iter().collect();
+        }
+        let (c, low) = (to / 2.0, run.z - tall / 2.0 + run.rise.min(0.0));
+        let ring = match round {
+            Some(d) => (0..32).map(|k| c + Vec2::from_angle(f64::from(k) * std::f64::consts::TAU / 32.0) * (d / 2.0)).collect(),
+            None => rectangle(c, 0.0, tall, wide),
+        };
+        self.extruded_outline(&ring, &[], low, run.rise.abs()).into_iter().collect()
+    }
+
     /// A run whose ends are not at the same height.
     fn sloped_solid(&mut self, (a, za): (Vec2, f64), (b, zb): (Vec2, f64), round: Option<f64>, rect: (f64, f64)) -> Option<usize> {
         let plan = a.dist(b);
@@ -301,6 +315,14 @@ impl Step {
         let along = self.direction(0.0, 0.0, 1.0);
         Some(self.add(format!("IFCEXTRUDEDAREASOLID(#{profile},#{place},#{along},{})", real(length))))
     }
+}
+
+/// A run of ducts, pipes or trunking, mm: its length in plan, the height of its middle at its start, how much it rises, and whether it stands.
+struct LaidRun {
+    long: f64,
+    z: f64,
+    rise: f64,
+    upright: bool,
 }
 
 /// A rectangle `across` long (along `angle`) and `deep` wide, centred at `c`, as four corners.
@@ -817,24 +839,17 @@ impl Drawing {
             };
             let z = p.altitude_mm().or_else(|| cx.laid.get(&h).copied())? + hgt / 2.0;
             let round = (p.shape == crate::ventilation::DuctShape::Round).then_some(p.diameter_mm);
+            let laid = LaidRun { long: a.dist(b) * mm, z, rise: p.rise_mm(), upright: p.is_vertical() };
             cx.placed(a * mm, rot, |cx| {
-                let solids: Vec<usize> = if p.is_vertical() {
-                    let (c, low) = (Vec2::X * (a.dist(b) * mm / 2.0), z - hgt / 2.0 + p.rise_mm().min(0.0));
-                    let ring = match round {
-                        Some(d) => (0..32).map(|k| c + Vec2::from_angle(f64::from(k) * std::f64::consts::TAU / 32.0) * (d / 2.0)).collect(),
-                        None => rectangle(c, 0.0, hgt, w).to_vec(),
-                    };
-                    cx.s.extruded_outline(&ring, &[], low, p.rise_mm().abs()).into_iter().collect()
-                } else {
-                    cx.s.run_solid(Vec2::ZERO, Vec2::X * (a.dist(b) * mm), z, round, (w, hgt)).into_iter().collect()
-                };
+                let solids = cx.s.laid_solid(&laid, round, (w, hgt));
                 cx.element(("IFCDUCTSEGMENT", "$", ""), &format!("Duct {}", p.size_label()), h, layer, &solids)
             })
         } else if let Some((p, a, b)) = self.pipe_ends(h) {
             let diameter = p.outer_diameter_mm() + 2.0 * p.insulation_mm;
             let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + diameter / 2.0;
+            let laid = LaidRun { long: a.dist(b) * mm, z, rise: p.rise_mm(), upright: p.is_vertical() };
             cx.placed(a * mm, rot, |cx| {
-                let solids: Vec<usize> = cx.s.run_solid(Vec2::ZERO, Vec2::X * (a.dist(b) * mm), z, Some(diameter), (0.0, 0.0)).into_iter().collect();
+                let solids = cx.s.laid_solid(&laid, Some(diameter), (diameter, diameter));
                 cx.element(("IFCPIPESEGMENT", "$", ""), p.service.name(), h, layer, &solids)
             })
         } else if let Some((p, a, b)) = self.cable_ends(h) {
@@ -898,6 +913,10 @@ impl Drawing {
             let solids = match p.rise_mm {
                 // Its back is on its point, as its symbol shows it.
                 Some(rise) => cx.boxed(Vec2::Y * (p.height_mm / 2.0), 0.0, p.width_mm, p.height_mm, z + rise.min(0.0), rise.abs()),
+                None if p.end_level_mm.is_some() => {
+                    let laid = LaidRun { long: p.length * mm, z: z + p.height_mm / 2.0, rise: p.slope_rise_mm(), upright: false };
+                    cx.s.laid_solid(&laid, None, (p.width_mm, p.height_mm))
+                }
                 None => cx.boxed(Vec2::X * (p.length * mm / 2.0), 0.0, p.length * mm, p.width_mm, z, p.height_mm),
             };
             cx.element(("IFCCABLECARRIERSEGMENT", ".CABLETRUNKINGSEGMENT.", ""), "Trunking", h, layer, &solids)

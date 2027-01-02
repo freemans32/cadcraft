@@ -1553,6 +1553,10 @@ fn trunking_section(
             bad,
             &mut action,
         );
+        if ts.iter().all(|t| t.level_mm.is_some()) {
+            let ends = ts.iter().map(|t| t.end_level_mm.map(|l| l / 1000.0)).collect();
+            elec_number(ui, (CMD, "Altitude of the far end (m)", "endLevel", true), &ids, ends, bad, &mut action);
+        }
         let couplers = ts.iter().all(|t| !t.hide_couplers);
         prop_row(ui, "Show the couplers", |ui| {
             let mut on = couplers;
@@ -1707,6 +1711,11 @@ fn pipe_section(
         }
     });
     altitude_row(ui, "pipeedit", &ids, ps.iter().map(|p| p.level_mm).collect(), bad, &mut action);
+    // The other end of a pipe that goes up or down; a drain with a slope in % has none.
+    if ps.iter().all(|p| p.level_mm.is_some()) {
+        let ends = ps.iter().map(|p| p.end_level_mm.map(|b| b / 1000.0)).collect();
+        elec_number(ui, ("pipeedit", "Altitude of the far end (m)", "endAltitude", true), &ids, ends, bad, &mut action);
+    }
     let load_label = if ps.iter().all(|p| p.service == PipeService::Condensate) {
         "Load at the free end (l/h)"
     } else if ps.iter().all(|p| p.service == PipeService::CompressedAir) {
@@ -1745,7 +1754,7 @@ fn pipe_section(
     elec_number(ui, ("pipeedit", "Extra length (m)", "extra", false), &ids, ps.iter().map(|p| Some(p.extra_m)).collect(), bad, &mut action);
     if let [p] = ps {
         prop_row(ui, "Length", |ui| read_only(ui, &len(p.length)));
-        if p.extra_m > 0.0 {
+        if p.extra_m > 0.0 || p.end_level_mm.is_some() {
             lengths::shown(ui, "Length counted (m)", p.length_m() * 1000.0);
         }
         if let Some(f) = p.flow_m3h {

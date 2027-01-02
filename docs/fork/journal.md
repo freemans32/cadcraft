@@ -942,3 +942,8 @@ Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenan
   - Une gaine posée à une autre altitude que le piquage d'une CTA descend ou monte à 45° même si le premier tronçon n'a pas d'altitude : il prend celle du piquage.
 - Collage au clic molette : le filtre ne sert que dans la version web, et garde la réponse tardive du presse-papiers (suite de la relecture officielle).
 - **Coude après un tronçon court qui a un cône** : un piquage Ø400 suivi de 40 cm de gaine Ø355 reçoit maintenant son coude serré à 90°. Le logiciel réservait 60 % du tronçon au cône ; il ne compte plus que la longueur que le cône prend vraiment.
+- **« Vertical » pour les tuyaux, les évacuations, les goulottes et les chemins de câbles** : le même outil que les gaines (hauteur de départ, de combien, angle de 10 à 80° ou 90, direction à la souris). Les questions sont communes aux trois (`cmd/slant.rs`).
+  - Tuyaux : altitude de l'autre bout (`endAltitude`, aussi dans les Propriétés) ; une verticale montre un rond par tube, barré une fois si elle monte, deux si elle descend. Le calcul des réseaux passe par la verticale et compte ses coudes. Une évacuation verticale est calculée comme un tronçon à faible pente, donc largement.
+  - Goulottes et chemins de câbles : tronçon en pente, hauteur de départ d'une verticale, la suite se pose à la hauteur atteinte.
+  - **Le métré change** : vraie longueur des tronçons qui montent ; nouvelle colonne « Coudes de montée ou descente » des goulottes, qui compte aussi les coudes au pied et en tête des verticales déjà dessinées.
+  - La coupe de bâtiment dessine debout ou en pente les gaines et les tuyaux qui montent ; l'IFC aussi. Une gaine ou un tuyau en pente coupé en deux garde ses hauteurs.

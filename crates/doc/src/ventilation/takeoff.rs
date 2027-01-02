@@ -845,6 +845,7 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "Pipe" => "Tuyau",
         "Cable tray" => "Chemin de câbles",
         "Flat elbows" => "Coudes plats",
+        "Elbows up or down" => "Coudes de montée ou descente",
         "Tees" => "Tés",
         "End caps" => "Embouts",
         "Vertical lengths" => "Montées et descentes",

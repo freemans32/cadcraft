@@ -2499,7 +2499,7 @@ menu	View	视图
 	To give a style to a slab, select the slab and choose its Style in Properties. The heating load then uses its layers.	要为楼板指定样式，请选择楼板并在“特性”中选择其样式。供暖热负荷随后会使用其各层。
 	Click the points along the wall: one length is drawn per segment, and the elbows, tees and end caps are drawn by themselves.	沿墙单击各点：每段绘制一节线槽，弯头、三通和端盖会自动绘制。
 	At the command line, Size changes the width and the height (80×60 for air conditioning and 60×40 for cables to start with).	在命令行中，“尺寸”可更改宽度和高度（初始值：空调为 80×60，电缆为 60×40）。
-	Vertical makes a length that rises or drops at the last point.	“垂直”会在最后一点处绘制上升或下降的一节。
+	Vertical makes a length that goes up or down: the height where it starts, by how much (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse.	“垂直”绘制上升或下降的一节：起点高度、升降高度（负值：向下）、角度（90 为竖直，45 为斜坡），然后用鼠标指定方向。
 	Open a copy of the plan. The window reads its layers and its blocks: walls, doors, ducts, pipes, terminals, units…	打开图纸的副本。窗口会读取其图层和图块：墙、门、风管、水管、风口、设备……
 	Automatic conversion: what is sure is already ticked. Look at what is listed as doubtful, tick what is right, then click Convert.	自动转换：确定的内容已勾选。请查看列为可疑的内容，勾选正确的，然后单击“转换”。
 	Set in detail, then Runs: one by one: click a duct or a pipe on the plan to convert it alone; click others to add them, Shift+click to take one back.	“详细设置”，然后“逐段”：在图纸上单击一段风管或水管即可单独转换；单击其他段可添加，Shift+单击可取消。

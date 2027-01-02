@@ -130,6 +130,9 @@ impl RunParams for super::PipeParams {
     fn same_network(&self, other: &Self) -> bool {
         self.service == other.service && (!self.service.has_legs() || self.leg == other.leg)
     }
+    fn vertical(&self) -> bool {
+        self.is_vertical()
+    }
 }
 
 impl RunParams for super::TrunkingParams {
@@ -733,7 +736,9 @@ impl crate::Drawing {
                 _ => false,
             })
             .collect();
-        let next = plan_elbows(&runs, &joints);
+        // The elbow at a vertical pipe stands up: the plan does not show it.
+        let flat: Vec<_> = joints.iter().copied().filter(|j| j.iter().all(|(k, _)| runs.get(*k).is_some_and(|r| !r.params.is_vertical()))).collect();
+        let next = plan_elbows(&runs, &flat);
         let reducers = reducers(&runs, &joints, &next, &[], tol);
         let mut redrawn = 0;
         for (k, (r, (elbow, trim_start, trim_end))) in runs.iter().zip(next).enumerate() {

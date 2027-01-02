@@ -373,7 +373,7 @@ impl Drawing {
                 kind: (true, p.service as u8, if p.service.has_legs() { p.leg as u8 } else { 0 }, storey),
                 a: a * mm,
                 b: b * mm,
-                levels: p.level_mm.map(|z| (z, z)),
+                levels: p.level_mm.map(|z| (z, p.end_level_mm.unwrap_or(z))),
                 width: p.plan_width_mm(),
                 layer: p.layer(),
                 size: p.size_text(),
