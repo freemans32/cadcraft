@@ -45,7 +45,7 @@ pub(super) const MAX_BELLOWS_VERTICES: usize = 2_000;
 impl DuctParams {
     /// The cone where the run joins a larger or smaller one: the radius it starts from, its length and whether it is at the run's far end. It
     /// starts where the straight run does, after what an elbow at that end takes. `r` is the run's own radius, drawing units.
-    pub(in crate::ventilation) fn cone(&self, r: f64) -> Option<(f64, f64, bool)> {
+    pub(in crate::ventilation) fn cone(&self) -> Option<(f64, f64, bool)> {
         let (trim0, trim1) = (self.units.to_units(self.trim_start_mm), self.units.to_units(self.trim_end_mm));
         self.reducer.map(|red| {
             let r0 = self.units.to_units(red.from_mm) / 2.0;
@@ -53,15 +53,25 @@ impl DuctParams {
             let len = match (self.reducer_shape, self.reducer_len_mm) {
                 (Some(sh), _) => self.units.to_units(sh.far_mm[0].max(sh.far_mm[1])).clamp(0.0, room),
                 (None, Some(mm)) => self.units.to_units(mm).min(room),
-                (None, None) => {
-                    // Its underside is level: all of a difference in height is on its top.
-                    let tall = red.from_size.map_or(0.0, |s| self.units.to_units(s.height_mm() - super::super::run_heights::section(self).1).abs());
-                    let wide = (r0 - r).abs() + self.units.to_units(red.across_mm).abs();
-                    (wide.max(tall) / REDUCER_HALF_ANGLE_DEG.to_radians().tan()).min(0.4 * room)
-                }
+                (None, None) => self.units.to_units(self.cone_full_mm()).min(0.4 * room),
             };
             (r0, len, red.at_end)
         })
+    }
+
+    /// How long the reducer's cone is where nothing shortens it, mm: as it was set by hand, else what its 15 degrees take; 0 without one.
+    pub(in crate::ventilation) fn cone_full_mm(&self) -> f64 {
+        let Some(red) = self.reducer else { return 0.0 };
+        match (self.reducer_shape, self.reducer_len_mm) {
+            (Some(sh), _) => sh.far_mm[0].max(sh.far_mm[1]),
+            (None, Some(mm)) => mm,
+            (None, None) => {
+                // Its underside is level: all of a difference in height is on its top.
+                let tall = red.from_size.map_or(0.0, |s| (s.height_mm() - super::super::run_heights::section(self).1).abs());
+                let wide = (red.from_mm - self.plan_width_mm()).abs() / 2.0 + red.across_mm.abs();
+                wide.max(tall) / REDUCER_HALF_ANGLE_DEG.to_radians().tan()
+            }
+        }
     }
 
     /// Where the cone's corners on the side across the run at `sign` (+1 above the axis, -1 below) are, drawing units: the near one as (from the junction, moved
@@ -80,7 +90,7 @@ impl DuctParams {
     /// far ones; `None` when the run has no reducer.
     pub fn reducer_corners(&self) -> Option<[Vec2; 4]> {
         let r = self.units.to_units(self.plan_width_mm()) / 2.0;
-        let (r0, len, at_end) = self.cone(r)?;
+        let (r0, len, at_end) = self.cone()?;
         let (trim0, trim1) = (self.units.to_units(self.trim_start_mm), self.units.to_units(self.trim_end_mm));
         let corner = |sign: f64, far: bool| {
             let (near, f) = self.cone_corners(sign);
@@ -93,9 +103,8 @@ impl DuctParams {
     /// The stretch of the run, drawing units from its start, whose sides are drawn straight: between what an elbow takes at each
     /// end and the cone of a reducer.
     pub fn straight_range(&self) -> (f64, f64) {
-        let r = self.units.to_units(self.plan_width_mm()) / 2.0;
         let (trim0, trim1) = (self.units.to_units(self.trim_start_mm), self.units.to_units(self.trim_end_mm));
-        let (x0, x1) = match self.cone(r) {
+        let (x0, x1) = match self.cone() {
             Some((_, len, false)) => (trim0 + len, self.length - trim1),
             Some((_, len, true)) => (trim0, self.length - trim1 - len),
             None => (trim0, self.length - trim1),
@@ -446,7 +455,7 @@ impl DuctParams {
 
     /// The lines that close the free ends of the run (across it, as wide as it is at that end).
     pub(super) fn cap_pieces(&self, r: f64) -> Vec<HvacPiece> {
-        let cone = self.cone(r);
+        let cone = self.cone();
         let mut pieces = Vec::new();
         for (on, x, at_end) in [(self.cap_start, 0.0, false), (self.cap_end, self.length, true)] {
             if !on || self.cut_at(at_end) != 0.0 || self.mesh_end_mm(at_end).is_some() {
@@ -514,7 +523,7 @@ impl DuctParams {
         }
         let mut pieces = Vec::new();
         // What an elbow takes at each end; a cone is drawn only where no elbow is.
-        let cone = self.cone(r);
+        let cone = self.cone();
         let (x0, x1) = self.straight_range();
         let (trim0, trim1) = (self.units.to_units(self.trim_start_mm), self.units.to_units(self.trim_end_mm));
         // The stretches drawn: the run less where it passes under another duct.

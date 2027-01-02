@@ -941,3 +941,4 @@ Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenan
   - Calcul et métré : vraie longueur ; les coudes sont comptés d'après l'angle dans l'espace (**le métré change** pour les gaines déjà en pente : leurs coudes sont maintenant comptés). Au pied et en tête d'une verticale, une gaine se raccorde au bout dont l'altitude est la plus proche. L'IFC l'écrit debout.
   - Une gaine posée à une autre altitude que le piquage d'une CTA descend ou monte à 45° même si le premier tronçon n'a pas d'altitude : il prend celle du piquage.
 - Collage au clic molette : le filtre ne sert que dans la version web, et garde la réponse tardive du presse-papiers (suite de la relecture officielle).
+- **Coude après un tronçon court qui a un cône** : un piquage Ø400 suivi de 40 cm de gaine Ø355 reçoit maintenant son coude serré à 90°. Le logiciel réservait 60 % du tronçon au cône ; il ne compte plus que la longueur que le cône prend vraiment.
